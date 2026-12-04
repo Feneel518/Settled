@@ -194,7 +194,8 @@ export function createApi(deps: Services) {
     if (rest.length) throw new HttpError(404, 'Not found.');
     const on = (m: string, ...path: (string | undefined)[]) => method === m && path[0] === area && path[1] === a && path[2] === b;
 
-    if (on('GET', 'health')) return { ok: true, accounts: !!accounts, signIn: !!auth, live: !!live };
+    // The region helps check that the function runs next to its database.
+    if (on('GET', 'health')) return { ok: true, accounts: !!accounts, signIn: !!auth, live: !!live, region: process.env.VERCEL_REGION };
 
     if (on('GET', 'config')) {
       let me: Me | null = null;
