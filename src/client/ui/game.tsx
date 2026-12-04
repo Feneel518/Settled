@@ -1,0 +1,437 @@
+// The in-game screen: turns what the player taps into actions, and game events
+// into motion and sound.
+import type { JSX } from 'preact';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { spotScore } from '../../bot/bot.ts';
+import { total } from '../../engine/bag.ts';
+import { banditSpots, canAfford, canPlayCard, fortSpots, roadSpots, victimsAt, villageSpots } from '../../engine/queries.ts';
+import { CARD_KINDS, COSTS, RESOURCES, type Action, type CardKind, type GameEvent, type GameView, type Resource } from '../../engine/types.ts';
+import { CARD_ART, RESOURCE_ART } from '../art.ts';
+import { play, type Sound } from '../audio.ts';
+import type { IslandScene, Target } from '../scene/scene.ts';
+import { LocalSession, OnlineSession, type Session } from '../session.ts';
+import { CARD_INFO, RESOURCE_INFO } from '../theme.ts';
+import { Icon } from './common.tsx';
+import { CardDialog, CostLine, DiscardDialog, IncomingOffer, MyOffer, TradeDialog, VictimDialog, Victory } from './dialogs.tsx';
+import { matches, SIDEWAYS, UPRIGHT } from './layout.ts';
+import { describe, Dice, Feed, PlayerCard, seatStyle, type FeedEntry } from './parts.tsx';
+
+type BuildMode = 'road' | 'village' | 'fort' | null;
+type Dialog = { d: 'trade' } | { d: 'victim'; hex: number } | { d: 'card'; kind: CardKind } | null;
+
+interface Props {
+  session: Session;
+  scene: IslandScene;
+  hints: boolean;
+  muted: boolean;
+  onMenu: () => void;
+  onAgain?: () => void;
+  openPanel: (panel: 'rules' | 'settings' | 'stats') => void;
+  toggleSound: () => void;
+}
+
+let entryId = 0;
+
+function fly(from: { x: number; y: number }, to: Element, resource: Resource, delay: number): void {
+  const box = to.getBoundingClientRect();
+  const el = document.createElement('div');
+  el.className = 'flyer';
+  const art = el.appendChild(document.createElement('img'));
+  art.src = RESOURCE_ART[resource];
+  art.alt = '';
+  el.style.setProperty('--res', RESOURCE_INFO[resource].color);
+  document.body.appendChild(el);
+  const end = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  const motion = el.animate(
+    [
+      { transform: `translate(${from.x}px, ${from.y}px) scale(.3)`, opacity: 0 },
+      { transform: `translate(${from.x}px, ${from.y - 38}px) scale(1.25)`, opacity: 1, offset: 0.25 },
+      { transform: `translate(${from.x}px, ${from.y - 44}px) scale(1.1)`, opacity: 1, offset: 0.45 },
+      { transform: `translate(${end.x}px, ${end.y}px) scale(.75)`, opacity: 0.85 },
+    ],
+    { duration: 1150, delay, easing: 'cubic-bezier(.45,0,.3,1)', fill: 'both' },
+  );
+  motion.onfinish = () => el.remove();
+}
+
+function soundFor(e: GameEvent, you: number | null): Sound | null {
+  switch (e.k) {
+    case 'dice': return 'dice';
+    case 'build': return 'build';
+    case 'bandit': return 'bandit';
+    case 'buyCard':
+    case 'playCard': return 'card';
+    case 'harvest': return 'coin';
+    case 'trade':
+    case 'bankTrade': return 'trade';
+    case 'offer': return e.player === you ? null : 'trade';
+    case 'turn': return e.player === you ? 'turn' : null;
+    case 'win': return 'win';
+    default: return null;
+  }
+}
+
+function promptFor(view: GameView, mode: BuildMode, session: Session): string {
+  const me = view.you;
+  const actor = view.players[view.current]!.name;
+  if (view.phase === 'ended') return `${view.players[view.winner!]!.name} rules the island`;
+  if (view.phase === 'discard') {
+    if (me !== null && view.pendingDiscards[me]!) return 'Discard half your cards';
+    return 'Waiting for rivals to discard';
+  }
+  if (me !== view.current) {
+    if (view.trade && me !== null && view.trade.replies[me] === 'pending') return `${actor} wants to trade`;
+    const doing = view.phase === 'setupVillage' || view.phase === 'setupRoad' ? 'is settling' : view.phase === 'bandit' ? 'is moving the bandit' : 'is playing';
+    return session.cover !== null ? 'Pass the device' : `${actor} ${doing}`;
+  }
+  if (view.phase === 'setupVillage') return view.setupStep >= view.players.length ? 'Place your second village. It pays out at once' : 'Place your first village';
+  if (view.phase === 'setupRoad') return 'Lay a road from your new village';
+  if (view.phase === 'bandit') return 'Choose a tile for the bandit';
+  if (view.freeRoads) return `Lay ${view.freeRoads} free road${view.freeRoads > 1 ? 's' : ''}`;
+  if (view.phase === 'preRoll') return 'Your turn. Roll the dice';
+  if (mode) return `Choose where to build your ${mode}`;
+  return view.trade ? 'Waiting on your offer' : 'Build, trade, or end your turn';
+}
+
+function Countdown({ deadline }: { deadline: number }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(t);
+  }, []);
+  const left = Math.max(0, Math.ceil((deadline - now) / 1000));
+  return <b class={`countdown${left <= 10 ? ' low' : ''}`}>{left}s</b>;
+}
+
+export function GameScreen(props: Props) {
+  const { session, scene } = props;
+  const [, setVersion] = useState(0);
+  const [feed, setFeed] = useState<FeedEntry[]>([]);
+  const [feedOpen, setFeedOpen] = useState(() => window.innerWidth > 1080);
+  const [mode, setMode] = useState<BuildMode>(null);
+  const [pending, setPending] = useState<Target | null>(null);
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
+  const [spin, setSpin] = useState(0);
+  const [showEnd, setShowEnd] = useState(true);
+  const [reveal, setReveal] = useState<{ id: number; kind: CardKind } | null>(null);
+  const hud = useRef<HTMLDivElement>(null);
+  const bump = () => setVersion((v) => v + 1);
+
+  const say = (text: string) => setToast({ id: Date.now(), text });
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 3200);
+    return () => clearTimeout(t);
+  }, [toast?.id]);
+
+  useEffect(() => {
+    if (!reveal) return;
+    const t = setTimeout(() => setReveal(null), 2800);
+    return () => clearTimeout(t);
+  }, [reveal?.id]);
+
+  useEffect(() => {
+    if (session.view) scene.sync(session.view, false);
+    const off = session.on((m) => {
+      if (m.type === 'error') {
+        play('error');
+        say(m.message);
+      } else if (m.type === 'chat') {
+        play('click');
+        if (window.innerWidth <= 1080) say(`${m.line.name}: ${m.line.text}`);
+      } else if (m.type === 'update' && session.view) {
+        const view = session.view;
+        scene.sync(view, m.fresh);
+        if (m.fresh) {
+          scene.effects(m.events, view);
+          const heard = new Set(m.events.map((e) => soundFor(e, view.you)));
+          for (const s of heard) if (s) play(s);
+          if (m.events.some((e) => e.k === 'dice')) setSpin((n) => n + 1);
+          if (m.events.some((e) => e.k === 'win')) setShowEnd(true);
+          for (const e of m.events) if (e.k === 'buyCard' && e.player === view.you && e.card) setReveal({ id: ++entryId, kind: e.card });
+          requestAnimationFrame(() => animateGains(m.events, view));
+        }
+        const lines: FeedEntry[] = [];
+        for (const e of m.events) {
+          if (e.k === 'turn') lines.push({ id: ++entryId, turn: true, body: e.player === view.you ? 'Your turn' : `${view.players[e.player]!.name}'s turn` });
+          else for (const body of describe(e, view)) if (body) lines.push({ id: ++entryId, body });
+          if (e.k === 'steal' && e.from === view.you && e.resource) say(`${view.players[e.to]!.name} took your ${RESOURCE_INFO[e.resource].label.toLowerCase()}`);
+          if (e.k === 'shortage') say(`The bank is short of ${RESOURCE_INFO[e.resource].label.toLowerCase()}`);
+        }
+        if (lines.length) setFeed((f) => [...f, ...lines].slice(-120));
+      }
+      bump();
+    });
+    return () => {
+      off();
+      scene.setTargets([], 0, null);
+      scene.setHints([]);
+    };
+  }, [session]);
+
+  function animateGains(events: GameEvent[], view: GameView): void {
+    let order = 0;
+    for (const e of events) {
+      if (e.k !== 'gain') continue;
+      for (const gain of e.gains) {
+        const from = scene.screenPoint('hex', gain.hex);
+        const to = document.querySelector(gain.player === view.you ? `[data-res="${gain.resource}"]` : `[data-seat="${gain.player}"]`);
+        if (from && to) for (let i = 0; i < gain.n; i++) fly(from, to, gain.resource, order++ * 110 + 350);
+      }
+    }
+    if (order) setTimeout(() => play('coin'), 1300);
+  }
+
+  const view = session.view;
+  const me = view?.you ?? null;
+  const mine = !!view && me !== null && view.current === me && view.phase !== 'ended';
+  const act = (a: Action) => session.act(a);
+
+  useEffect(() => {
+    setMode(null);
+    setPending(null);
+    setDialog(null);
+    setReveal(null);
+  }, [view?.current, view?.phase, me]);
+
+  // Which spots can be tapped right now.
+  let targets: Target[] = [];
+  if (view && mine) {
+    const vertex = (ids: number[]) => ids.map((id) => ({ kind: 'vertex' as const, id }));
+    const edge = (ids: number[]) => ids.map((id) => ({ kind: 'edge' as const, id }));
+    if (view.phase === 'setupVillage') targets = vertex(villageSpots(view, me!, true));
+    else if (view.phase === 'setupRoad') targets = edge(roadSpots(view, me!, view.lastSetupVillage));
+    else if (view.phase === 'bandit') targets = banditSpots(view, me!).map((id) => ({ kind: 'hex' as const, id }));
+    else if (view.freeRoads) targets = edge(roadSpots(view, me!));
+    else if (view.phase === 'main' && mode === 'road') targets = edge(roadSpots(view, me!));
+    else if (view.phase === 'main' && mode === 'village') targets = vertex(villageSpots(view, me!));
+    else if (view.phase === 'main' && mode === 'fort') targets = fortSpots(view, me!).map((id) => ({ kind: 'upgrade' as const, id }));
+  }
+
+  const execute = (t: Target) => {
+    if (!view || me === null) return;
+    setPending(null);
+    scene.select(null);
+    if (view.phase === 'setupVillage') act({ type: 'placeVillage', vertex: t.id });
+    else if (view.phase === 'setupRoad') act({ type: 'placeRoad', edge: t.id });
+    else if (view.phase === 'bandit') {
+      const victims = victimsAt(view, me, t.id);
+      if (victims.length > 1) setDialog({ d: 'victim', hex: t.id });
+      else act({ type: 'moveBandit', hex: t.id, victim: victims[0] ?? null });
+    } else {
+      if (t.kind === 'edge') act({ type: 'buildRoad', edge: t.id });
+      else if (t.kind === 'upgrade') act({ type: 'buildFort', vertex: t.id });
+      else act({ type: 'buildVillage', vertex: t.id });
+      setMode(null);
+    }
+  };
+
+  useEffect(() => {
+    if (!view) return;
+    const colour = me === null ? 0 : view.players[me]!.color;
+    // A finger can easily miss, so touch picks ask for confirmation.
+    scene.setTargets(targets, colour, (t, byTouch) => {
+      if (byTouch) {
+        setPending(t);
+        scene.select(t);
+        play('click');
+      } else execute(t);
+    });
+    const advise = props.hints && mine && view.phase === 'setupVillage';
+    scene.setHints(advise ? targets.map((t) => ({ id: t.id, score: spotScore(view, me!, t.id) })).sort((a, b) => b.score - a.score).slice(0, 3).map((t) => t.id) : []);
+  });
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).tagName === 'INPUT' || e.metaKey || e.ctrlKey) return;
+      if (e.key === 'Escape') {
+        setMode(null);
+        setPending(null);
+        scene.select(null);
+      }
+      const v = session.view;
+      if (!v || v.you !== v.current || dialog) return;
+      if (e.key.toLowerCase() === 'r' && v.phase === 'preRoll') act({ type: 'roll' });
+      if (e.key.toLowerCase() === 'e' && v.phase === 'main') act({ type: 'endTurn' });
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [session, dialog]);
+
+  // Keep the island centred in whatever space the panels leave.
+  useLayoutEffect(() => {
+    const root = hud.current;
+    if (!root) return;
+    const measure = () => {
+      const box = (s: string) => root.querySelector(s)?.getBoundingClientRect();
+      const dock = box('.dock');
+      const players = box('.players');
+      const feedBox = feedOpen && window.innerWidth > 1080 ? box('.feed') : undefined;
+      const { clientWidth: W, clientHeight: H } = root;
+      if (matches(SIDEWAYS)) {
+        // The dock stands at the right, so the island sits between it and the players.
+        scene.setInsets({ top: 40, bottom: 4, left: players ? players.right : 0, right: dock ? W - dock.left : 0 });
+      } else if (matches(UPRIGHT)) {
+        scene.setInsets({ top: (players?.bottom ?? 110) + 40, bottom: dock ? H - dock.top + 6 : 150, left: 0, right: 0 });
+      } else {
+        // Held cards fan out above a wide dock, so leave them some room.
+        const fanned = window.innerWidth >= 1100 && root.querySelector('.special') ? 48 : 0;
+        scene.setInsets({ top: window.innerWidth >= 1100 ? 92 : 114, bottom: dock ? H - dock.top + 6 + fanned : 150, left: players ? players.right : 0, right: feedBox ? W - feedBox.left : 0 });
+      }
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    for (const el of root.querySelectorAll('.dock, .players')) observer.observe(el);
+    return () => observer.disconnect();
+  }, [feedOpen, !!view, !!(view && me !== null && view.players[me]!.cardCount)]);
+
+  if (!view) return <div class="hud loading">Reaching the island…</div>;
+
+  const p = me === null ? null : view.players[me]!;
+  const hand = p?.hand ?? null;
+  const canBuild = mine && view.phase === 'main' && view.freeRoads === 0 && !!hand;
+  const builds = [
+    { id: 'road' as const, label: 'Road', left: p?.roadsLeft, ok: canBuild && p!.roadsLeft > 0 && canAfford(hand!, 'road') && roadSpots(view, me!).length > 0 },
+    { id: 'village' as const, label: 'Village', left: p?.villagesLeft, ok: canBuild && p!.villagesLeft > 0 && canAfford(hand!, 'village') && villageSpots(view, me!).length > 0 },
+    { id: 'fort' as const, label: 'Fort', left: p?.fortsLeft, ok: canBuild && p!.fortsLeft > 0 && canAfford(hand!, 'fort') && fortSpots(view, me!).length > 0 },
+  ];
+  const local = session.kind === 'local';
+  const online = session instanceof OnlineSession ? session : null;
+  const waitingForMe = me !== null && view.phase !== 'ended' && (mine || view.pendingDiscards[me]! > 0 || view.trade?.replies[me] === 'pending');
+
+  return (
+    <div class="hud" ref={hud}>
+      <header class="topbar">
+        <span class="brand">Settled</span>
+        <span class="turnno">{view.turn ? `Turn ${view.turn}` : 'Settling'}{online?.code && ` · Room ${online.code}`}</span>
+        <nav>
+          <button class="icon-btn" onClick={() => scene.turnBy(-Math.PI / 6)} aria-label="Turn the island left" title="Turn left"><Icon name="left" /></button>
+          <button class="icon-btn" onClick={() => scene.resetView()} aria-label="Reset the view" title="Reset view"><Icon name="compass" /></button>
+          <button class="icon-btn" onClick={() => scene.turnBy(Math.PI / 6)} aria-label="Turn the island right" title="Turn right"><Icon name="right" /></button>
+          <button class="icon-btn" onClick={() => setFeedOpen(!feedOpen)} aria-label="Chronicle" title="Chronicle"><Icon name="log" /></button>
+          <button class="icon-btn" onClick={() => props.openPanel('stats')} aria-label="Statistics" title="Statistics"><Icon name="stats" /></button>
+          <button class="icon-btn" onClick={props.toggleSound} aria-label={props.muted ? 'Turn sound on' : 'Mute'} title="Sound"><Icon name={props.muted ? 'mute' : 'sound'} /></button>
+          <button class="icon-btn" onClick={() => props.openPanel('rules')} aria-label="How to play" title="How to play"><Icon name="help" /></button>
+          <button class="icon-btn" onClick={() => props.openPanel('settings')} aria-label="Settings" title="Settings"><Icon name="gear" /></button>
+          <button class="icon-btn" onClick={props.onMenu} aria-label="Leave the game" title="Main menu"><Icon name="exit" /></button>
+        </nav>
+      </header>
+
+      <aside class="players" aria-label="Players">
+        {view.players.map((_, seat) => <PlayerCard view={view} seat={seat} away={session.away[seat]} />)}
+      </aside>
+
+      <div class="prompt" style={seatStyle(view, view.current)}>
+        <p role="status">
+          <i />
+          {promptFor(view, mode, session)}
+          {session.deadline && view.phase !== 'ended' && <Countdown deadline={session.deadline} />}
+        </p>
+        {pending && (
+          <span class="row">
+            <button class="btn primary small" onClick={() => execute(pending)}><Icon name="check" size={16} />Confirm</button>
+            <button class="btn small ghost" onClick={() => { setPending(null); scene.select(null); }}>Cancel</button>
+          </span>
+        )}
+        {!pending && mode && <button class="btn small ghost" onClick={() => setMode(null)}>Cancel</button>}
+        {view.phase === 'ended' && !showEnd && <button class="btn small primary" onClick={() => setShowEnd(true)}>Show results</button>}
+      </div>
+
+      <aside class={`feed panel${feedOpen ? ' open' : ''}`}>
+        <Feed entries={feed} onClose={() => setFeedOpen(false)} chat={online ? { lines: online.chat, send: (text) => online.send({ t: 'chat', text }) } : undefined} />
+      </aside>
+
+      {view.trade && mine && <MyOffer view={view} act={act} local={local} actFor={local ? (s, a) => (session as LocalSession).actFor(s, a) : undefined} />}
+
+      <footer class="dock panel">
+        {hand && p ? (
+          <div class="hand" aria-label="Your cards">
+            {RESOURCES.map((r) => (
+              <div class={`res${hand[r] ? '' : ' none'}`} data-res={r} style={{ '--res': RESOURCE_INFO[r].color } as JSX.CSSProperties} title={`${RESOURCE_INFO[r].label}: ${hand[r]}`}>
+                <img src={RESOURCE_ART[r]} alt="" />
+                <b key={hand[r]}>{hand[r]}</b>
+                <small>{RESOURCE_INFO[r].label}</small>
+              </div>
+            ))}
+            <div class="specials">
+              {CARD_KINDS.map((kind) => {
+                const n = p.cards!.filter((c) => c.kind === kind).length;
+                if (!n) return null;
+                return (
+                  <button class={`special${canPlayCard(view, me!, kind) ? ' ready' : ''}`} onClick={() => setDialog({ d: 'card', kind })} title={CARD_INFO[kind].label} aria-label={`${CARD_INFO[kind].label}, ${n} held`}>
+                    <img src={CARD_ART[kind]} alt="" />
+                    <span>{CARD_INFO[kind].label}</span>
+                    {n > 1 && <b>{n}</b>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <div class="hand watching">{view.phase === 'ended' ? 'The game is over.' : 'Cards are hidden while others play.'}</div>
+        )}
+        <div class="actions">
+          {builds.map((b) => (
+            <button class={`action ${b.id}${mode === b.id ? ' on' : ''}`} disabled={!b.ok} onClick={() => { play('click'); setPending(null); scene.select(null); setMode(mode === b.id ? null : b.id); }} title={`Build a ${b.id}`}>
+              <Icon name={b.id} size={24} />
+              <span>{b.label}{b.left !== undefined && <em>{b.left}</em>}</span>
+              <CostLine cost={COSTS[b.id]} />
+            </button>
+          ))}
+          <button class="action cards" disabled={!(canBuild && view.deckCount > 0 && canAfford(hand!, 'card'))} onClick={() => act({ type: 'buyCard' })} title="Buy an action card">
+            <Icon name="card" size={24} />
+            <span>Cards<em>{view.deckCount}</em></span>
+            <CostLine cost={COSTS.card} />
+          </button>
+          <button class="action trade" disabled={!(canBuild && total(hand!) > 0 && !view.trade)} onClick={() => setDialog({ d: 'trade' })} title="Trade with rivals or the bank">
+            <Icon name="trade" size={24} />
+            <span>Trade</span>
+            <span class="cost hint">rivals · bank</span>
+          </button>
+        </div>
+        <div class="turnbox">
+          <Dice dice={view.dice} spin={spin} />
+          {mine && view.phase === 'preRoll' && !view.freeRoads ? (
+            <button class="btn primary big pulse" onClick={() => act({ type: 'roll' })}>Roll dice</button>
+          ) : mine && view.phase === 'main' ? (
+            <button class="btn primary big" onClick={() => act({ type: 'endTurn' })}>End turn</button>
+          ) : (
+            <button class="btn big" disabled>{view.phase === 'ended' ? 'Finished' : mine && view.phase !== 'discard' ? 'Pick a spot' : waitingForMe ? 'Your move' : 'Waiting'}</button>
+          )}
+        </div>
+      </footer>
+
+      {toast && <div class="toast panel" key={toast.id} role="alert">{toast.text}</div>}
+      {reveal && session.cover === null && (
+        <div class="reveal panel" key={reveal.id} role="status" onClick={() => setReveal(null)}>
+          <img src={CARD_ART[reveal.kind]} alt="" />
+          <b>{CARD_INFO[reveal.kind].label}</b>
+          <small>{CARD_INFO[reveal.kind].text}</small>
+        </div>
+      )}
+
+      {dialog?.d === 'trade' && mine && <TradeDialog view={view} act={act} onClose={() => setDialog(null)} />}
+      {dialog?.d === 'victim' && mine && (
+        <VictimDialog view={view} victims={victimsAt(view, me!, dialog.hex)} onClose={() => setDialog(null)} pick={(seat) => { act({ type: 'moveBandit', hex: dialog.hex, victim: seat }); setDialog(null); }} />
+      )}
+      {dialog?.d === 'card' && hand && <CardDialog view={view} kind={dialog.kind} act={act} onClose={() => setDialog(null)} />}
+      {view.phase === 'discard' && me !== null && view.pendingDiscards[me]! > 0 && <DiscardDialog key={view.turn} view={view} act={act} />}
+      {view.trade && me !== null && !mine && <IncomingOffer key={view.trade.id} view={view} act={act} />}
+      {view.phase === 'ended' && showEnd && <Victory view={view} onClose={() => setShowEnd(false)} onMenu={props.onMenu} onAgain={props.onAgain} />}
+
+      {session.cover !== null && (
+        <div class="cover">
+          <div class="panel" style={seatStyle(view, session.cover)}>
+            <span class="avatar big">{view.players[session.cover]!.name.slice(0, 1).toUpperCase()}</span>
+            <h2>Pass the device to {view.players[session.cover]!.name}</h2>
+            <p>Everyone else, look away.</p>
+            <button class="btn primary big" onClick={() => (session as LocalSession).reveal()}>Show my cards</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
