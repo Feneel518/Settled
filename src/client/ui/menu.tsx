@@ -5,6 +5,7 @@ import { DEFAULT_SETTINGS, type Seat } from '../../engine/game.ts';
 import { COSTS, RESOURCES, CARD_KINDS, type BotLevel, type Settings } from '../../engine/types.ts';
 import type { Config } from '../../shared/api.ts';
 import { CODE_LENGTH, MAX_NAME } from '../../shared/protocol.ts';
+import type { BoardStyle } from '../board.ts';
 import type { Scenery } from '../scene/scene.ts';
 import type { OnlineSession, Speed } from '../session.ts';
 import { CARD_ART, RESOURCE_ART } from '../art.ts';
@@ -20,9 +21,11 @@ export interface Prefs {
   speed: Speed;
   scenery: Scenery;
   hints: boolean;
+  /** Flat map seen from above, or the island in 3D. */
+  board: BoardStyle;
 }
 
-export const DEFAULT_PREFS: Prefs = { name: '', effects: true, music: false, speed: 'normal', scenery: 'day', hints: true };
+export const DEFAULT_PREFS: Prefs = { name: '', effects: true, music: false, speed: 'normal', scenery: 'day', hints: true, board: 'flat' };
 
 export function MainMenu(props: {
   online: boolean;
@@ -302,7 +305,7 @@ export function Rules({ onClose }: { onClose: () => void }) {
         <h3>Titles</h3>
         <p><b>Longest Road</b> (2 glory) goes to the longest unbroken road of 5 or more. <b>Largest Army</b> (2 glory) goes to whoever has played the most knights, at least 3.</p>
         <h3>Controls</h3>
-        <p>Drag to turn the island, scroll or pinch to zoom, double-click to reset. Press R to roll, E to end your turn, Esc to cancel.</p>
+        <p>Scroll or pinch to zoom and drag to look around. On the 3D island, dragging turns it. Press R to roll, E to end your turn, Esc to cancel.</p>
       </div>
     </Modal>
   );
@@ -313,7 +316,9 @@ export function SettingsDialog({ prefs, onChange, onClose }: { prefs: Prefs; onC
     <Modal title="Settings" onClose={onClose}>
       <Toggle id="fx" label="Sound effects" checked={prefs.effects} onChange={(effects) => onChange({ ...prefs, effects })} />
       <Toggle id="music" label="Ambient music" checked={prefs.music} onChange={(music) => onChange({ ...prefs, music })} />
-      <Toggle id="hints" label="Placement advice" hint="Gold gems mark the three strongest opening spots." checked={prefs.hints} onChange={(hints) => onChange({ ...prefs, hints })} />
+      <Toggle id="hints" label="Placement advice" hint="Gold markers show the three strongest opening spots." checked={prefs.hints} onChange={(hints) => onChange({ ...prefs, hints })} />
+      <h3>Board</h3>
+      <Segmented label="Board" value={prefs.board} onChange={(board) => onChange({ ...prefs, board })} options={[{ value: 'flat', label: 'Flat map' }, { value: '3d', label: '3D island' }]} />
       <h3>Sky</h3>
       <Segmented label="Sky" value={prefs.scenery} onChange={(scenery) => onChange({ ...prefs, scenery })} options={[{ value: 'day', label: 'Bright day' }, { value: 'dusk', label: 'Dusk' }, { value: 'storm', label: 'Stormy night' }]} />
       <h3>Computer pace</h3>

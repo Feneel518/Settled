@@ -73,9 +73,9 @@ export function fort(color: number): THREE.Mesh {
 export function road(color: number): THREE.Mesh {
   const c = PLAYER_COLORS[color]!.hex;
   return cached(`road-${color}`, (kit) => {
-    kit.box(0.74, 0.036, 0.19, '#ffffff', { y: 0.018 });
-    kit.box(0.7, 0.05, 0.12, c, { y: 0.058 });
-    for (let i = -2; i <= 2; i++) kit.box(0.07, 0.012, 0.06, shade(c, 0.45), { x: i * 0.132, y: 0.088 });
+    kit.box(0.76, 0.034, 0.21, shade(c, -0.6), { y: 0.017 });
+    kit.box(0.72, 0.075, 0.14, c, { y: 0.07 });
+    kit.box(0.64, 0.012, 0.05, shade(c, 0.45), { y: 0.11 });
   });
 }
 

@@ -15,7 +15,8 @@ wood, brick, sheep, wheat and ore, trade hard, and reach the glory target first.
 - Full rules: setup, dice, bandit, bank and harbour trades, player trades with
   counter-offers, action cards, Longest Road, Largest Army
 - House rules: 8, 10 or 12 glory, balanced dice, merciful bandit, bigger hands
-- A 3D island with animated sea, painted cards and sound made in the browser
+- A clear top-down map (the default) or a 3D island with an animated sea
+- Flat, bright card art and sound, all made in code
 - Works on desktop, and on phones held either way
 
 ## The single-file version
@@ -105,9 +106,10 @@ empties Settled's tables in that database, so never point it at real data.
 | `src/engine` | The rules. Pure functions, seeded randomness, per-player views |
 | `src/bot` | Computer players. They see only what a person in that seat would see |
 | `src/server` | Rooms, accounts, sign-in and the web requests. The server holds the only full copy of a game |
+| `src/client/flat` | The top-down map, drawn as SVG |
 | `src/client/scene` | The 3D island, sea and pieces (three.js, all built in code) |
 | `src/client/ui` | Menus, game screen, leaderboard and dialogs (Preact) |
-| `src/client/art` | The ten card paintings |
+| `src/client/art.ts`, `src/client/theme.ts` | Card faces, icons and colours, drawn as vectors |
 | `tests` | Rules, server and database tests |
 
 ## How online play works
@@ -120,8 +122,6 @@ seat's row; the permit for that is sealed to that one query.
 ## Credits and rights
 
 - Fonts: Fredoka and Nunito, under the SIL Open Font License.
-- Card paintings: generated for this game with ElevenLabs image generation. Check the
-  terms of your ElevenLabs plan before using them commercially.
 - The name, art, board graphics, code and rules text are made for this project. It
   plays like well-known hex trading games and is not affiliated with any of them.
 - "Settled" has not had a trademark search. Do one before launching publicly or

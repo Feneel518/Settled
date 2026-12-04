@@ -2,12 +2,12 @@ import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 import { RESOURCES, type Bag, type Resource } from '../../engine/types.ts';
 import { RESOURCE_ART } from '../art.ts';
-import { ICONS, RESOURCE_INFO } from '../theme.ts';
+import { ICON_BOX, ICONS, RESOURCE_INFO } from '../theme.ts';
 
 export function ResourceIcon({ r, size = 20 }: { r: Resource; size?: number }) {
   return (
-    <svg class="ricon" width={size} height={size} viewBox="0 0 24 24" role="img" aria-label={RESOURCE_INFO[r].label}>
-      {ICONS[r].map((s) => <path d={s.d} fill={s.fill} />)}
+    <svg class="ricon" width={size} height={size} viewBox={`0 0 ${ICON_BOX} ${ICON_BOX}`} role="img" aria-label={RESOURCE_INFO[r].label}>
+      {ICONS[r].map((s) => <path d={s.d} fill={s.fill} stroke={s.stroke} stroke-width={s.width} stroke-linejoin="round" stroke-linecap="round" />)}
     </svg>
   );
 }
@@ -49,6 +49,9 @@ const PATHS: Record<string, string> = {
   left: 'M14 5 7 12l7 7',
   right: 'M10 5l7 7-7 7',
   plus: 'M12 5v14M5 12h14',
+  menu: 'M4 7h16M4 12h16M4 17h16',
+  cube: 'M12 3l8 4.500v9L12 21l-8-4.500v-9ZM4 7.500l8 4.500 8-4.500M12 12v9',
+  map: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2ZM9 4v14M15 6v14',
   minus: 'M5 12h14',
   compass: 'M12 2a10 10 0 1 0 .01 0ZM15.500 8.500 13.500 13.500 8.500 15.500 10.500 10.500Z',
   crown: 'M3 7l4.500 4L12 4l4.500 7L21 7l-2 12H5Z',

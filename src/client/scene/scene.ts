@@ -2,24 +2,14 @@
 // to show; it never changes game state itself.
 import * as THREE from 'three';
 import type { Board, GameEvent, GameView } from '../../engine/types.ts';
+import type { BoardView, Insets, Target } from '../board.ts';
 import { PLAYER_COLORS } from '../theme.ts';
 import { buildIsland, TOKEN_Y, TOP, type Island } from './island.ts';
 import { time } from './kit.ts';
-import { bandit, disposeMarker, fort, hintGem, marker, road, village, type MarkerKind } from './pieces.ts';
+import { bandit, disposeMarker, fort, hintGem, marker, road, village } from './pieces.ts';
 import { createWater } from './water.ts';
 
 export type Scenery = 'day' | 'dusk' | 'storm';
-
-export interface Target {
-  kind: MarkerKind;
-  id: number;
-}
-export interface Insets {
-  top: number;
-  right: number;
-  bottom: number;
-  left: number;
-}
 
 const SCENERY = {
   day: { far: '#0786e6', deep: '#0fb2f4', shallow: '#52f5e4', foam: '#ffffff', sun: '#fff6dc', sunPower: 2.75, sky: '#e4f6ff', ground: '#d8b070', skyPower: 1.75, from: [-6, 11, 5] },
@@ -46,7 +36,9 @@ const bounce = (p: number) => {
   return n * (p -= 2.625 / d) * p + 0.984375;
 };
 
-export class IslandScene {
+export class IslandScene implements BoardView {
+  readonly turns = true;
+  private active = true;
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(30, 1, 0.5, 200);
@@ -113,6 +105,20 @@ export class IslandScene {
     this.bindInput();
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(canvas);
+    this.resize();
+    this.renderer.setAnimationLoop(() => this.frame());
+  }
+
+  /** Hides the table and stops drawing it while the flat board is in use. */
+  setActive(on: boolean): void {
+    if (on === this.active) return;
+    this.active = on;
+    this.canvas.style.display = on ? '' : 'none';
+    if (!on) {
+      this.renderer.setAnimationLoop(null);
+      return;
+    }
+    this.last = performance.now();
     this.resize();
     this.renderer.setAnimationLoop(() => this.frame());
   }
@@ -571,6 +577,10 @@ export class IslandScene {
     for (let i = 0; i < 24; i++) {
       const a = (i / 24) * Math.PI * 2;
       points.push(new THREE.Vector3(Math.cos(a) * 5.05, 0.3, Math.sin(a) * 4.75));
+    }
+    // Harbour signs reach past the shore, and a narrow screen would cut them off.
+    if (this.mode === 'game') {
+      for (const { position: p } of this.island?.boats ?? []) points.push(new THREE.Vector3(p.x - 0.42, 0.8, p.z), new THREE.Vector3(p.x + 0.42, 0.8, p.z));
     }
     const { top, right, bottom, left } = this.insets;
     const safeW = Math.max(120, this.width - left - right);

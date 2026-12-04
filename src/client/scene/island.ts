@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { pips } from '../../engine/board.ts';
 import { seeded, type Random } from '../../engine/rng.ts';
 import type { Board, Harbor, Hex } from '../../engine/types.ts';
-import { ICONS, RESOURCE_INFO, TERRAIN_COLOR } from '../theme.ts';
+import { ICON_BOX, ICONS, RESOURCE_INFO, TERRAIN_COLOR } from '../theme.ts';
 import { Kit, shade, solidMaterial } from './kit.ts';
 
 export const TOP = 0.34;
@@ -214,10 +214,19 @@ function sealTexture(n: number): THREE.CanvasTexture {
 export function drawIcon(c: CanvasRenderingContext2D, kind: keyof typeof ICONS, x: number, y: number, size: number): void {
   c.save();
   c.translate(x, y);
-  c.scale(size / 24, size / 24);
+  c.scale(size / ICON_BOX, size / ICON_BOX);
+  c.lineCap = c.lineJoin = 'round';
   for (const shape of ICONS[kind]) {
-    c.fillStyle = shape.fill;
-    c.fill(new Path2D(shape.d));
+    const path = new Path2D(shape.d);
+    if (shape.stroke) {
+      c.strokeStyle = shape.stroke;
+      c.lineWidth = shape.width ?? 2.5;
+      c.stroke(path);
+    }
+    if (shape.fill !== 'none') {
+      c.fillStyle = shape.fill;
+      c.fill(path);
+    }
   }
   c.restore();
 }

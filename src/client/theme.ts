@@ -38,43 +38,112 @@ export const CARD_INFO: Record<CardKind, { label: string; text: string }> = {
 export interface Shape {
   d: string;
   fill: string;
+  stroke?: string;
+  width?: number;
 }
 
-const circle = (cx: number, cy: number, r: number) => `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
+const f = (n: number) => +n.toFixed(1);
+export const circle = (cx: number, cy: number, r: number) => `M${f(cx - r)} ${f(cy)}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
+const oval = (cx: number, cy: number, rx: number, ry: number) => `M${cx - rx} ${cy}a${rx} ${ry} 0 1 0 ${2 * rx} 0a${rx} ${ry} 0 1 0 ${-2 * rx} 0Z`;
 
-const logEnd = (x: number, y: number): Shape[] => [
-  { d: circle(x, y, 5), fill: '#8a4a17' },
-  { d: circle(x, y, 3.8), fill: '#ffc977' },
-  { d: circle(x, y, 2.1), fill: '#e08f3c' },
-  { d: circle(x, y, 0.9), fill: '#ffc977' },
-];
+/** A log running back and to the right, with its sawn end facing us. */
+function log(x: number, y: number) {
+  const r = 10;
+  const [vx, vy] = [19, -11];
+  const length = Math.hypot(vx, vy);
+  const [nx, ny] = [(-vy / length) * r, (vx / length) * r];
+  const p = (px: number, py: number) => `${f(px)} ${f(py)}`;
+  const edge = '#4a2308';
+  return {
+    body: [
+      { d: `M${p(x + nx, y + ny)}L${p(x + vx + nx, y + vy + ny)}A${r} ${r} 0 0 0 ${p(x + vx - nx, y + vy - ny)}L${p(x - nx, y - ny)}Z`, fill: '#a2581f', stroke: edge, width: 3 },
+      { d: `M${p(x - nx * 0.5, y - ny * 0.5)}L${p(x + vx - nx * 0.5, y + vy - ny * 0.5)}`, fill: 'none', stroke: '#d58a45', width: 3.2 },
+    ],
+    end: [
+      { d: circle(x, y, r), fill: '#ffd591', stroke: edge, width: 3 },
+      { d: circle(x, y, 5.8), fill: 'none', stroke: '#cf8b3d', width: 2.2 },
+      { d: circle(x, y, 2), fill: '#cf8b3d' },
+    ],
+  };
+}
 
-/** Original icons on a 24 x 24 grid, drawn both as SVG and on canvas. */
-export const ICONS: Record<Resource, Shape[]> = {
-  wood: [...logEnd(7, 16.5), ...logEnd(17, 16.5), ...logEnd(12, 8)],
-  brick: [
-    { d: 'M2 13h9.5v7H2Z M12.5 13H22v7h-9.5Z M7.2 5h9.6v7H7.2Z', fill: '#d93a10' },
-    { d: 'M2 13h9.5v2.200H2Z M12.5 13H22v2.200h-9.5Z M7.2 5h9.6v2.200H7.2Z', fill: '#ff9a5c' },
-  ],
-  sheep: [
-    { d: 'M7.2 16h2v6h-2Z M13.2 16h2v6h-2Z', fill: '#4a3020' },
-    { d: circle(7, 12.5, 4.6) + circle(11.5, 9, 4.8) + circle(11.5, 15, 4.4) + circle(15, 12.5, 4) + circle(7.5, 16, 3), fill: '#ffffff' },
-    { d: 'M15.5 7.2C19.5 6.4 22.6 9 22 12.6C21.5 15.6 18 16.2 16 14C14.4 12.2 14.2 8.6 15.5 7.2Z', fill: '#4a3020' },
-    { d: circle(18.9, 10.3, 1.1), fill: '#ffffff' },
-    { d: circle(15.6, 7, 2.1) + circle(18.3, 6.6, 1.7), fill: '#ffffff' },
-  ],
-  wheat: [
-    { d: 'M11.2 8h1.6v15h-1.6Z', fill: '#c27a00' },
-    {
-      d: 'M12 1C14.5 3.5 14.5 6 12 8.5C9.5 6 9.5 3.5 12 1Z M11.5 12C7 12 5 9.5 5 6.5C9 6.5 11.5 9 11.5 12Z M12.5 12C17 12 19 9.5 19 6.5C15 6.5 12.5 9 12.5 12Z M11.5 17.5C7 17.5 5 15 5 12C9 12 11.5 14.5 11.5 17.5Z M12.5 17.5C17 17.5 19 15 19 12C15 12 12.5 14.5 12.5 17.5Z',
-      fill: '#fff04a',
-    },
-  ],
-  ore: [
-    { d: 'M2 20 5 11l5-3 6 2 6 10Z', fill: '#59628f' },
-    { d: 'M5 11l5-3 2 7-5 2Z', fill: '#aab4e0' },
-    { d: 'M12 15l4-5 6 10h-7Z', fill: '#7d87b8' },
-    { d: 'M11 9 14 2l3 6-2 4h-3Z', fill: '#d58bff' },
-    { d: 'M14 2v10h-2L11 9Z', fill: '#f0cdff' },
-  ],
-};
+function brick(x: number, y: number): Shape[] {
+  const [w, h, d] = [25, 14, 7];
+  const edge = '#6b1d05';
+  return [
+    { d: `M${x} ${y}l${d} ${-d}h${w}l${-d} ${d}Z`, fill: '#ffb486', stroke: edge, width: 2.6 },
+    { d: `M${x + w} ${y}l${d} ${-d}v${h}l${-d} ${d}Z`, fill: '#b5360c', stroke: edge, width: 2.6 },
+    { d: `M${x} ${y}h${w}v${h}h${-w}Z`, fill: '#f0602a', stroke: edge, width: 2.6 },
+    { d: `M${x + 4} ${y + 4}h10`, fill: 'none', stroke: '#ffa675', width: 2.6 },
+  ];
+}
+
+/** An ear of grain: one seed at the tip and two pairs below, leaning as a whole. */
+function ear(x: number, y: number, lean: number): Shape[] {
+  const turn = (px: number, py: number, a: number) => {
+    const r = (a * Math.PI) / 180;
+    return [px * Math.cos(r) - py * Math.sin(r), px * Math.sin(r) + py * Math.cos(r)] as const;
+  };
+  return ([[0, -13, 0], [-5.2, -5, -34], [5.2, -5, 34], [-5.2, 4, -34], [5.2, 4, 34]] as const).map(([gx, gy, a]) => {
+    const [cx, cy] = turn(gx, gy, lean);
+    const p = (px: number, py: number) => {
+      const [qx, qy] = turn(px, py, a + lean);
+      return `${f(x + cx + qx)} ${f(y + cy + qy)}`;
+    };
+    return { d: `M${p(0, -7.5)}C${p(5.8, -4)} ${p(5.8, 4)} ${p(0, 7.5)}C${p(-5.8, 4)} ${p(-5.8, -4)} ${p(0, -7.5)}Z`, fill: '#ffdc3c', stroke: '#7d4a00', width: 2.1 };
+  });
+}
+
+const STALKS = 'M30 59C30 47 23 39 16 32M32 59V23M34 59C34 47 41 39 48 32';
+const WOOL: [number, number, number][] = [[18, 32, 11], [29, 24, 12], [39, 29, 10], [40, 39, 10], [29, 41, 11], [18, 41, 9], [29, 32, 14]];
+
+/** The side of the square grid the icons are drawn on. */
+export const ICON_BOX = 64;
+
+/** Original artwork for the five resources, shared by the cards, both boards and the interface. */
+export const ICONS: Record<Resource, Shape[]> = (() => {
+  const near = log(14, 47);
+  const far = log(33, 47);
+  const top = log(23.5, 30);
+  const rock = '#2c3157';
+  const gem = '#3d1670';
+  return {
+    wood: [...near.body, ...far.body, ...near.end, ...far.end, ...top.body, ...top.end],
+    brick: [...brick(3, 41), ...brick(29.5, 41), ...brick(16, 27)],
+    sheep: [
+      { d: 'M18 43h5.500v15H18Z M27 46h5.500v13H27Z M37 43h5.500v15H37Z', fill: '#47332a' },
+      // The outline goes down first and wide, so the puffs share one edge.
+      ...WOOL.map(([x, y, r]) => ({ d: circle(x, y, r), fill: '#ffffff', stroke: '#3d3d63', width: 5.6 })),
+      ...WOOL.map(([x, y, r]) => ({ d: circle(x, y, r), fill: '#ffffff' })),
+      { d: 'M14 36q5 5 11 1M25 22q5-3.500 10 0M31 44q4 3 8 0', fill: 'none', stroke: '#c9d0ec', width: 2.4 },
+      { d: 'M39 22c-8-1-11 3-11 7c5 3 10 1 13-3Z M54 21c6-2 9 1 9 5c-4 3-9 2-11-2Z', fill: '#5b4336', stroke: '#241710', width: 2.2 },
+      { d: oval(47, 30, 10, 12), fill: '#5b4336', stroke: '#241710', width: 2.6 },
+      // A forelock: outlined first, then filled over, so it reads as one tuft.
+      { d: circle(42.500, 20, 4) + circle(48, 17.500, 5) + circle(53.500, 20.500, 3.500), fill: '#ffffff', stroke: '#3d3d63', width: 4 },
+      { d: circle(42.500, 20, 4) + circle(48, 17.500, 5) + circle(53.500, 20.500, 3.500), fill: '#ffffff' },
+      { d: circle(43.500, 28, 3) + circle(51.500, 28, 3), fill: '#ffffff' },
+      { d: circle(44.300, 28.500, 1.500) + circle(50.800, 28.500, 1.500), fill: '#1c1210' },
+      { d: 'M43.500 36q3.500 2.500 7 0', fill: 'none', stroke: '#ffb7a6', width: 2.2 },
+    ],
+    wheat: [
+      { d: STALKS, fill: 'none', stroke: '#7d4a00', width: 6.4 },
+      { d: STALKS, fill: 'none', stroke: '#e8a91c', width: 3 },
+      ...ear(15.5, 31, -40),
+      ...ear(48.5, 31, 40),
+      ...ear(32, 19, 0),
+      { d: 'M23 43q9 4.500 18 0v8q-9 4.500-18 0Z', fill: '#ee3b52', stroke: '#7a0f1f', width: 2.4 },
+    ],
+    ore: [
+      { d: 'M23 38V15l8-9 8 9-1 22Z', fill: '#bd6cf7', stroke: gem, width: 2.8 },
+      { d: 'M31 6l8 9-1 22-7-2Z', fill: '#8d3fd6', stroke: gem, width: 2 },
+      { d: 'M26.500 17 30.500 12', fill: 'none', stroke: '#f4e1ff', width: 2.6 },
+      { d: 'M39 42l5-20 9-4 4 9-8 19Z', fill: '#da9cff', stroke: gem, width: 2.8 },
+      { d: 'M15 37 8 23l7-6 9 14Z', fill: '#e6baff', stroke: gem, width: 2.8 },
+      { d: 'M5 53l5-18 12-8 13 5 6 15-4 10-26 1Z', fill: '#9098c4', stroke: rock, width: 3 },
+      { d: 'M10 35l12-8 5 15-13 4Z', fill: '#c9d0ee' },
+      { d: 'M27 42l14 5-4 10-12-1Z', fill: '#666e9c' },
+      { d: 'M33 57l5-14 12-4 10 9-1 9Z', fill: '#a8b0d6', stroke: rock, width: 3 },
+      { d: 'M38 43l12-4-2 11Z', fill: '#dde2f7' },
+    ],
+  };
+})();

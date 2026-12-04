@@ -30,7 +30,6 @@ async function client(online) {
     jsxImportSource: 'preact',
     define: { __ONLINE__: String(online) },
     legalComments: 'eof',
-    loader: { '.webp': 'dataurl' },
     // The single-file game has no server to watch, so it leaves the live client out.
     alias: online ? {} : { '@neon/realtime/client': './scripts/no-live.js' },
     write: false,

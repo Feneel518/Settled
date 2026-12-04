@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { DEFAULT_SETTINGS, type Seat } from '../../engine/game.ts';
 import type { Settings } from '../../engine/types.ts';
 import type { Config, Me } from '../../shared/api.ts';
 import { CODE_LENGTH } from '../../shared/protocol.ts';
 import { api, startUp } from '../api.ts';
 import { configureAudio, play, unlockAudio } from '../audio.ts';
+import type { BoardStyle, BoardView } from '../board.ts';
+import { FlatBoard } from '../flat/flat.ts';
 import { IslandScene } from '../scene/scene.ts';
 import { LocalSession, OnlineSession, type Intent } from '../session.ts';
 import { store } from '../store.ts';
@@ -27,8 +29,9 @@ const PREFS_KEY = 'settled.prefs';
 
 export function App() {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const flatHost = useRef<HTMLDivElement>(null);
   const [scene, setScene] = useState<IslandScene | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [flat, setFlat] = useState<FlatBoard | null>(null);
   const [screen, setScreen] = useState<Screen>({ s: 'menu' });
   const [session, setSession] = useState<LocalSession | OnlineSession | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
@@ -50,11 +53,15 @@ export function App() {
   };
 
   useEffect(() => {
+    const board = new FlatBoard(flatHost.current!);
+    board.show(false);
+    setFlat(board);
     try {
       setScene(new IslandScene(canvas.current!));
     } catch (error) {
+      // Without 3D graphics the flat board carries the whole game.
       console.error(error);
-      setFailed(true);
+      canvas.current!.style.display = 'none';
     }
     const first = () => {
       gestured.current = true;
@@ -63,11 +70,21 @@ export function App() {
     window.addEventListener('pointerdown', first, { once: true });
   }, []);
 
+  // Games are played on the board of the player's choosing; the menus float over the 3D island.
+  const backdrop: BoardView | null = scene ?? flat;
+  const style: BoardStyle = !scene ? 'flat' : screen.s === 'game' ? prefs.board : '3d';
+  const table: BoardView | null = style === '3d' ? scene : flat;
+  useLayoutEffect(() => {
+    scene?.setActive(style === '3d');
+    flat?.show(style === 'flat');
+  }, [style, scene, flat]);
+
   useEffect(() => {
     configureAudio(prefs.effects, prefs.music, gestured.current);
     scene?.setScenery(prefs.scenery);
+    flat?.setSky(prefs.scenery);
     if (session instanceof LocalSession) session.speed = prefs.speed;
-  }, [prefs, scene, session]);
+  }, [prefs, scene, flat, session]);
 
   const enter = (next: LocalSession | OnlineSession) => {
     session?.close();
@@ -132,7 +149,7 @@ export function App() {
   }, [session]);
 
   // Behind the menus, computer players settle a live island.
-  const attract = !!scene && screen.s !== 'game';
+  const attract = !!backdrop && screen.s !== 'game';
   useEffect(() => {
     if (!attract) return;
     let demo: LocalSession;
@@ -144,11 +161,11 @@ export function App() {
       // Skip ahead so the island already looks lived in.
       demo.fastForward(90);
       demo.speed = 'relaxed';
-      scene!.setMode('menu');
-      scene!.sync(demo.view!, false);
+      scene?.setMode('menu');
+      backdrop!.sync(demo.view!, false);
       off = demo.on((m) => {
         if (m.type !== 'update') return;
-        scene!.sync(demo.view!, true);
+        backdrop!.sync(demo.view!, true);
         if (demo.view!.phase === 'ended') again = setTimeout(() => { off(); demo.close(); begin(); }, 6000);
       });
     };
@@ -161,15 +178,14 @@ export function App() {
   }, [attract]);
 
   useEffect(() => {
-    if (!scene) return;
+    if (!backdrop) return;
     if (screen.s === 'game') {
-      scene.setMode('game');
-      if (session?.view) scene.sync(session.view, false);
+      scene?.setMode('game');
       return;
     }
     const place = () => {
       const menu = document.querySelector('.menu')?.getBoundingClientRect();
-      scene.setInsets(matches(UPRIGHT)
+      backdrop.setInsets(matches(UPRIGHT)
         ? { top: 0, bottom: Math.max(0, window.innerHeight - (menu?.top ?? window.innerHeight * 0.4)), left: 0, right: 0 }
         : { top: 8, bottom: 8, left: menu?.right ?? 440, right: 0 });
     };
@@ -186,7 +202,7 @@ export function App() {
       grown.disconnect();
       window.removeEventListener('resize', place);
     };
-  }, [screen.s, scene, session]);
+  }, [screen.s, backdrop, session]);
 
   // Keep an open game when the page is republished underneath the player.
   useEffect(() => {
@@ -219,9 +235,9 @@ export function App() {
 
   return (
     <>
-      <canvas id="island" ref={canvas} aria-label="The island board" />
-      {failed && <div class="fatal panel"><h2>3D graphics are switched off</h2><p>Settled needs WebGL. Turn on hardware acceleration in your browser settings, or try another browser.</p></div>}
-      {scene && screen.s === 'menu' && (
+      <canvas id="island" ref={canvas} aria-label="The island in 3D" />
+      <div ref={flatHost} />
+      {backdrop && screen.s === 'menu' && (
         <MainMenu
           online={__ONLINE__}
           canContinue={!!saved}
@@ -257,11 +273,13 @@ export function App() {
       {screen.s === 'profile' && (
         <ProfileScreen key={screen.id} id={screen.id} me={config?.me ?? null} onChanged={changed} onError={setNotice} onBack={() => setScreen(screen.from === 'leaderboard' ? { s: 'leaderboard' } : { s: 'menu' })} />
       )}
-      {screen.s === 'game' && session && scene && (
+      {screen.s === 'game' && session && table && (
         <GameScreen
           key={session.view ? session.view.board.hexes.map((h) => h.terrain + h.number).join() : 'waiting'}
           session={session}
-          scene={scene}
+          table={table}
+          boardStyle={style}
+          onBoardStyle={scene ? (board) => changePrefs({ ...prefs, board }) : undefined}
           hints={prefs.hints}
           muted={!prefs.effects}
           toggleSound={() => changePrefs({ ...prefs, effects: !prefs.effects })}

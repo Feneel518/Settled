@@ -2,10 +2,11 @@
 import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { total } from '../../engine/bag.ts';
-import type { GameEvent, GameView } from '../../engine/types.ts';
+import { RESOURCES, type GameEvent, type GameView } from '../../engine/types.ts';
 import { QUICK_CHAT, MAX_CHAT } from '../../shared/protocol.ts';
 import type { ChatLine } from '../session.ts';
 import { CARD_INFO, PLAYER_COLORS, RESOURCE_INFO } from '../theme.ts';
+import { BACK_ART, RESOURCE_ART } from '../art.ts';
 import { BagChips, Chip, Icon } from './common.tsx';
 
 const FACING: Record<number, [number, number]> = { 1: [0, 0], 2: [0, -90], 3: [-90, 0], 4: [90, 0], 5: [0, 90], 6: [0, 180] };
@@ -47,23 +48,42 @@ export function PlayerCard({ view, seat, away }: { view: GameView; seat: number;
   const owes = view.pendingDiscards[seat]!;
   const reply = view.trade?.replies[seat];
   const status = away ? 'Away, computer is playing' : p.bot ? `Computer, ${p.bot}` : seat === view.you ? 'You' : 'Player';
+  const news = owes ? `Discard ${owes}` :reply === 'yes' ? 'Accepts' : reply === 'no' ? 'Declines' : reply && reply !== 'pending' ? 'Counters' : '';
   const risky = p.handCount > view.settings.handLimit;
   return (
-    <div class={`player panel${view.current === seat && view.phase !== 'ended' ? ' active' : ''}`} style={seatStyle(view, seat)} data-seat={seat}>
+    <div class={`player panel${view.current === seat && view.phase !== 'ended' ? ' active' : ''}${away ? ' away' : ''}`} style={seatStyle(view, seat)} data-seat={seat}>
       <span class="avatar" aria-hidden="true">{p.name.slice(0, 1).toUpperCase()}</span>
       <span class="who">
         <b>{p.name}</b>
-        <small>{owes ? `Discarding ${owes}` : reply === 'yes' ? 'Accepts' : reply === 'no' ? 'Declines' : reply && reply !== 'pending' ? 'Counters' : status}</small>
+        <small class={news ? 'news' : ''}>{news || status}</small>
       </span>
       <span class="glory" title={`Glory ${p.glory} of ${view.settings.targetGlory}`}>
         <b>{p.glory}</b>
         <small>/{view.settings.targetGlory}</small>
       </span>
       <span class="tallies">
-        <span class={risky ? 'warn' : ''} title="Resource cards"><i class="mini-card" />{p.handCount}</span>
-        <span title="Action cards"><Icon name="card" size={14} />{p.cardCount}</span>
+        <span class={risky ? 'warn' : ''} title="Resource cards"><img class="mini-card" src={BACK_ART.resource} alt="Resource cards" />{p.handCount}</span>
+        <span title="Action cards"><img class="mini-card" src={BACK_ART.action} alt="Action cards" />{p.cardCount}</span>
         <span class={view.roadAward === seat ? 'award' : ''} title={view.roadAward === seat ? 'Holds Longest Road (+2)' : 'Longest road'}><Icon name="road" size={14} />{p.roadLength}</span>
         <span class={view.armyAward === seat ? 'award' : ''} title={view.armyAward === seat ? 'Largest Army (+2)' : 'Knights played'}><Icon name="sword" size={14} />{p.knights}</span>
+      </span>
+    </div>
+  );
+}
+
+/** What the bank still holds, which everyone at a real table can see. */
+export function Bank({ view }: { view: GameView }) {
+  return (
+    <div class="bank" aria-label="Cards left in the bank">
+      {RESOURCES.map((r) => (
+        <span class={`stock${view.bank[r] ? '' : ' out'}`} title={`${RESOURCE_INFO[r].label} left in the bank: ${view.bank[r]}`}>
+          <img src={RESOURCE_ART[r]} alt={RESOURCE_INFO[r].label} />
+          <b>{view.bank[r]}</b>
+        </span>
+      ))}
+      <span class="stock" title={`Action cards left: ${view.deckCount}`}>
+        <img src={BACK_ART.action} alt="Action cards" />
+        <b>{view.deckCount}</b>
       </span>
     </div>
   );
