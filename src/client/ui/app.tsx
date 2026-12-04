@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { DEFAULT_SETTINGS, type Seat } from '../../engine/game.ts';
 import type { Settings } from '../../engine/types.ts';
+import type { Config, Me } from '../../shared/api.ts';
+import { CODE_LENGTH } from '../../shared/protocol.ts';
+import { api, startUp } from '../api.ts';
 import { configureAudio, play, unlockAudio } from '../audio.ts';
 import { IslandScene } from '../scene/scene.ts';
-import { LocalSession, OnlineSession } from '../session.ts';
+import { LocalSession, OnlineSession, type Intent } from '../session.ts';
 import { store } from '../store.ts';
 import { BOT_NAMES } from '../theme.ts';
 import { Modal } from './common.tsx';
@@ -11,10 +14,13 @@ import { StatsPanel } from './dialogs.tsx';
 import { GameScreen } from './game.tsx';
 import { DEFAULT_PREFS, LobbyView, MainMenu, OnlineEntry, Rules, SettingsDialog, Setup, type Prefs } from './menu.tsx';
 import { matches, UPRIGHT } from './layout.ts';
+import { AccountArea, LeaderboardScreen, ProfileScreen } from './social.tsx';
 
 declare const __ONLINE__: boolean;
 
-type Screen = { s: 'menu' } | { s: 'setup'; mode: 'solo' | 'pass' } | { s: 'online'; code: string } | { s: 'lobby' } | { s: 'game' };
+type Screen =
+  | { s: 'menu' } | { s: 'setup'; mode: 'solo' | 'pass' } | { s: 'online'; code: string } | { s: 'lobby' } | { s: 'game' }
+  | { s: 'leaderboard' } | { s: 'profile'; id: string; from: 'menu' | 'leaderboard' };
 type Panel = 'rules' | 'settings' | 'stats' | null;
 
 const PREFS_KEY = 'settled.prefs';
@@ -30,12 +36,17 @@ export function App() {
   const [leaving, setLeaving] = useState(false);
   const [, setTick] = useState(0);
   const [prefs, setPrefs] = useState<Prefs>(() => ({ ...DEFAULT_PREFS, ...store.read<Partial<Prefs>>(PREFS_KEY, {}) }));
+  const [config, setConfig] = useState<Config | null>(null);
   const gestured = useRef(false);
   const lastSetup = useRef<{ seats: Seat[]; settings: Settings } | null>(null);
 
   const changePrefs = (next: Prefs) => {
     setPrefs(next);
     store.write(PREFS_KEY, next);
+  };
+  /** Keeps the typed name for next time; account names are kept by the account. */
+  const remember = (name: string) => {
+    if (!config?.me && name !== 'Player') changePrefs({ ...prefs, name });
   };
 
   useEffect(() => {
@@ -68,21 +79,41 @@ export function App() {
   };
 
   const toMenu = () => {
+    const played = session?.kind === 'online';
     session?.close();
     setSession(null);
     setLeaving(false);
     setPanel(null);
+    setNotice('');
     setScreen({ s: 'menu' });
+    // Leaving a table can change your rating and the room you may rejoin.
+    if (played) setTimeout(() => void refresh(), 900);
   };
 
-  // Invite links open straight into the room.
+  const online = (intent: Intent, from = config) => enter(new OnlineSession(intent, from?.realtimeUrl ?? null));
+
+  const refresh = async () => {
+    try {
+      setConfig(await api<Config>('config'));
+    } catch (error) {
+      console.error(error);
+    }
+  };
+  const changed = (me: Me | null) => setConfig((c) => c && { ...c, me, resume: me ? c.resume : null });
+
+  // Finish any sign-in, then let invite links open straight into their room.
   useEffect(() => {
     if (!__ONLINE__) return;
-    const code = new URLSearchParams(location.search).get('room')?.toUpperCase().slice(0, 5);
-    if (!code) return;
-    const memory = OnlineSession.remembered();
-    if (memory?.code === code) enter(new OnlineSession({ t: 'resume', ...memory }));
-    else setScreen({ s: 'online', code });
+    void startUp().then(({ config, notice }) => {
+      setConfig(config);
+      if (notice) setNotice(notice);
+      const code = new URLSearchParams(location.search).get('room')?.toUpperCase().slice(0, CODE_LENGTH);
+      if (!code) return;
+      const memory = OnlineSession.remembered();
+      if (memory?.code === code) online({ t: 'resume', ...memory }, config);
+      else if (config?.me && config.resume === code) online({ t: 'join', code, name: config.me.name }, config);
+      else setScreen({ s: 'online', code });
+    });
   }, []);
 
   // Online rooms move between the lobby and the table on the server's say-so.
@@ -165,6 +196,11 @@ export function App() {
     lastSetup.current = { seats, settings };
     enter(LocalSession.create(seats, settings));
   };
+  const rejoin = () => {
+    const memory = OnlineSession.remembered();
+    if (memory) online({ t: 'resume', ...memory });
+    else if (config?.me && config.resume) online({ t: 'join', code: config.resume, name: config.me.name });
+  };
   const again = () => {
     if (session instanceof OnlineSession) return session.send({ t: 'rematch' });
     const setup = lastSetup.current ?? {
@@ -182,9 +218,11 @@ export function App() {
         <MainMenu
           online={__ONLINE__}
           canContinue={!!saved}
-          canRejoin={__ONLINE__ && !!OnlineSession.remembered()}
+          canRejoin={__ONLINE__ && (!!OnlineSession.remembered() || !!config?.resume)}
           onContinue={() => enter(LocalSession.restore(saved!))}
-          onRejoin={() => enter(new OnlineSession({ t: 'resume', ...OnlineSession.remembered()! }))}
+          onRejoin={rejoin}
+          onLeaderboard={config?.accounts ? () => setScreen({ s: 'leaderboard' }) : undefined}
+          account={config && <AccountArea config={config} onProfile={(id) => setScreen({ s: 'profile', id, from: 'menu' })} onError={setNotice} />}
           onSolo={() => setScreen({ s: 'setup', mode: 'solo' })}
           onPass={() => setScreen({ s: 'setup', mode: 'pass' })}
           onOnline={() => setScreen({ s: 'online', code: '' })}
@@ -197,12 +235,21 @@ export function App() {
         <OnlineEntry
           prefs={prefs}
           code={screen.code}
+          config={config}
           onBack={toMenu}
-          onCreate={(name) => { changePrefs({ ...prefs, name }); enter(new OnlineSession({ t: 'create', name })); }}
-          onJoin={(code, name) => { changePrefs({ ...prefs, name }); enter(new OnlineSession({ t: 'join', code, name })); }}
+          onError={setNotice}
+          onCreate={(name, listed) => { remember(name); online({ t: 'create', name, listed }); }}
+          onJoin={(code, name) => { remember(name); online({ t: 'join', code, name }); }}
+          onQuick={(name) => { remember(name); online({ t: 'quick', name }); }}
         />
       )}
-      {screen.s === 'lobby' && session instanceof OnlineSession && <LobbyView session={session} onLeave={toMenu} />}
+      {screen.s === 'lobby' && session instanceof OnlineSession && <LobbyView session={session} config={config} onLeave={toMenu} onError={setNotice} />}
+      {screen.s === 'leaderboard' && (
+        <LeaderboardScreen me={config?.me ?? null} accounts={!!config?.accounts} onBack={toMenu} onError={setNotice} onPlayer={(id) => setScreen({ s: 'profile', id, from: 'leaderboard' })} />
+      )}
+      {screen.s === 'profile' && (
+        <ProfileScreen key={screen.id} id={screen.id} me={config?.me ?? null} onChanged={changed} onError={setNotice} onBack={() => setScreen(screen.from === 'leaderboard' ? { s: 'leaderboard' } : { s: 'menu' })} />
+      )}
       {screen.s === 'game' && session && scene && (
         <GameScreen
           key={session.view ? session.view.board.hexes.map((h) => h.terrain + h.number).join() : 'waiting'}
@@ -211,6 +258,7 @@ export function App() {
           hints={prefs.hints}
           muted={!prefs.effects}
           toggleSound={() => changePrefs({ ...prefs, effects: !prefs.effects })}
+          accounts={!!config?.accounts}
           openPanel={setPanel}
           onMenu={() => (session.view?.phase === 'ended' ? toMenu() : setLeaving(true))}
           onAgain={session.kind === 'local' || (session as OnlineSession).isHost ? again : undefined}

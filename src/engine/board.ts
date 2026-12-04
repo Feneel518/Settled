@@ -117,3 +117,41 @@ export function createBoard(random: Random): Board {
   }
   return board;
 }
+
+// ---- On the wire ------------------------------------------------------------
+
+/** Everything that differs between two boards. The shape of the island never does. */
+export interface PackedBoard {
+  /** One letter per tile. */
+  t: string;
+  /** Number per tile; 0 on the desert. */
+  n: number[];
+  /** Harbours as [edge, kind]. */
+  h: [number, Harbor['kind']][];
+}
+
+const LETTERS: Record<Terrain, string> = { forest: 'F', clay: 'C', pasture: 'P', fields: 'G', mountain: 'M', desert: 'D' };
+const TERRAIN_OF = Object.fromEntries(Object.entries(LETTERS).map(([terrain, letter]) => [letter, terrain])) as Record<string, Terrain>;
+
+export function packBoard(board: Board): PackedBoard {
+  return {
+    t: board.hexes.map((h) => LETTERS[h.terrain]).join(''),
+    n: board.hexes.map((h) => h.number ?? 0),
+    h: board.harbors.map((h) => [h.edge, h.kind]),
+  };
+}
+
+export function unpackBoard(packed: PackedBoard): Board {
+  const board = geometry();
+  board.hexes.forEach((hex, i) => {
+    hex.terrain = TERRAIN_OF[packed.t[i]!]!;
+    hex.number = packed.n[i] || null;
+  });
+  board.harbors = packed.h.map(([edge, kind], id) => ({ id, edge, kind }));
+  for (const harbor of board.harbors) {
+    const edge = board.edges[harbor.edge]!;
+    board.vertices[edge.a]!.harbor = harbor.id;
+    board.vertices[edge.b]!.harbor = harbor.id;
+  }
+  return board;
+}

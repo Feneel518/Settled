@@ -53,6 +53,9 @@ const PATHS: Record<string, string> = {
   compass: 'M12 2a10 10 0 1 0 .01 0ZM15.500 8.500 13.500 13.500 8.500 15.500 10.500 10.500Z',
   crown: 'M3 7l4.500 4L12 4l4.500 7L21 7l-2 12H5Z',
   copy: 'M9 9h11v12H9ZM5 15H4V3h11v2',
+  person: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21c0-4 3.600-6 8-6s8 2 8 6',
+  trophy: 'M8 4h8v5a4 4 0 0 1-8 0ZM8 6H5v1a3 3 0 0 0 3 3M16 6h3v1a3 3 0 0 1-3 3M12 13v4M8 20h8M10 17h4v3h-4Z',
+  star: 'M12 3.500l2.600 5.400 5.900.800-4.300 4.100 1.100 5.900L12 16.900l-5.300 2.800 1.100-5.900-4.300-4.100 5.900-.800Z',
 };
 
 export function Icon({ name, size = 20 }: { name: keyof typeof PATHS | string; size?: number }) {

@@ -1,9 +1,11 @@
-// Builds three things:
-//   dist/public/        the web client served by the room server (online play on)
-//   dist/settled.html     one self-contained file: computer and pass-and-play games
-//   dist/server.js      the room server
+// Builds:
+//   dist/public/        the web client with online play, and the privacy page
+//   dist/settled.html   one self-contained file: computer and pass-and-play games
+//   dist/server.js      the local server
+//   .vercel/output/     on Vercel (or with --vercel): the same site plus the /api function
 import { build } from 'esbuild';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { SECURITY_HEADERS } from '../src/server/headers.ts';
 
 // Fonts (SIL Open Font License) are embedded, so the game looks right even offline.
 const LATIN = 'U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD';
@@ -29,6 +31,8 @@ async function client(online) {
     define: { __ONLINE__: String(online) },
     legalComments: 'eof',
     loader: { '.webp': 'dataurl' },
+    // The single-file game has no server to watch, so it leaves the live client out.
+    alias: online ? {} : { '@neon/realtime/client': './scripts/no-live.js' },
     write: false,
   });
   return result.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
@@ -53,6 +57,9 @@ const online = await client(true);
 await writeFile('dist/public/app.js', online);
 await writeFile('dist/public/index.html', page(`${head(css)}\n</head>\n<body>\n<div id="settled"></div>\n<script src="/app.js"></script>\n</body>`));
 
+const privacy = (await readFile('src/client/privacy.html', 'utf8')).replace('/*fonts*/', () => faces.join('\n'));
+await writeFile('dist/public/privacy.html', privacy);
+
 const offline = await client(false);
 // A bare fragment for hosts that add their own page skeleton, and a full page to double-click.
 // The panels keep clear of a phone's side bars, so the fragment may run edge to edge.
@@ -68,5 +75,37 @@ await build({
   packages: 'external',
   outfile: 'dist/server.js',
 });
+
+// Vercel's Build Output API: static files, one function and the routes between them.
+if (process.env.VERCEL || process.argv.includes('--vercel')) {
+  const out = '.vercel/output';
+  const func = `${out}/functions/api/index.func`;
+  await rm(out, { recursive: true, force: true });
+  await mkdir(func, { recursive: true });
+  await cp('dist/public', `${out}/static`, { recursive: true });
+  await build({
+    entryPoints: ['src/server/vercel.ts'],
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    target: 'node22',
+    external: ['pg-native'],
+    footer: { js: 'module.exports = module.exports.default;' },
+    outfile: `${func}/index.js`,
+  });
+  await writeFile(`${func}/package.json`, JSON.stringify({ type: 'commonjs' }));
+  // Next to the database in Singapore.
+  await writeFile(`${func}/.vc-config.json`, JSON.stringify({ runtime: 'nodejs22.x', handler: 'index.js', launcherType: 'Nodejs', shouldAddHelpers: false, maxDuration: 15, regions: ['sin1'] }, null, 2));
+  await writeFile(`${out}/config.json`, JSON.stringify({
+    version: 3,
+    routes: [
+      { src: '/(.*)', headers: SECURITY_HEADERS, continue: true },
+      { src: '^/api(?:/(.*))?$', dest: '/api/index?route=$1' },
+      { src: '^/health$', dest: '/api/index?route=health' },
+      { src: '^/privacy$', dest: '/privacy.html' },
+      { handle: 'filesystem' },
+    ],
+  }, null, 2));
+}
 
 console.log(`built: client ${(online.length / 1024).toFixed(0)} KB, single file ${(offline.length / 1024).toFixed(0)} KB`);

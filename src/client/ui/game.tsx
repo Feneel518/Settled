@@ -10,6 +10,7 @@ import { CARD_ART, RESOURCE_ART } from '../art.ts';
 import { play, type Sound } from '../audio.ts';
 import type { IslandScene, Target } from '../scene/scene.ts';
 import { LocalSession, OnlineSession, type Session } from '../session.ts';
+import { signed } from './social.tsx';
 import { CARD_INFO, RESOURCE_INFO } from '../theme.ts';
 import { Icon } from './common.tsx';
 import { CardDialog, CostLine, DiscardDialog, IncomingOffer, MyOffer, TradeDialog, VictimDialog, Victory } from './dialogs.tsx';
@@ -26,6 +27,8 @@ interface Props {
   muted: boolean;
   onMenu: () => void;
   onAgain?: () => void;
+  /** This server keeps accounts and a leaderboard. */
+  accounts?: boolean;
   openPanel: (panel: 'rules' | 'settings' | 'stats') => void;
   toggleSound: () => void;
 }
@@ -101,6 +104,17 @@ function Countdown({ deadline }: { deadline: number }) {
   }, []);
   const left = Math.max(0, Math.ceil((deadline - now) / 1000));
   return <b class={`countdown${left <= 10 ? ' low' : ''}`}>{left}s</b>;
+}
+
+/** What an online game did to your rating. */
+function Standing({ session, seat }: { session: OnlineSession; seat: number }) {
+  const change = session.ratings?.[seat];
+  if (change) {
+    const gain = change.after - change.before;
+    return <p class="standing">Your rating went from {change.before} to <b>{change.after}</b> <span class={gain < 0 ? 'down' : 'up'}>{signed(gain)}</span></p>;
+  }
+  if (!session.ranked) return <p class="standing">This game did not count for the leaderboard. Sign in before a game starts to be ranked.</p>;
+  return null;
 }
 
 export function GameScreen(props: Props) {
@@ -420,7 +434,7 @@ export function GameScreen(props: Props) {
       {dialog?.d === 'card' && hand && <CardDialog view={view} kind={dialog.kind} act={act} onClose={() => setDialog(null)} />}
       {view.phase === 'discard' && me !== null && view.pendingDiscards[me]! > 0 && <DiscardDialog key={view.turn} view={view} act={act} />}
       {view.trade && me !== null && !mine && <IncomingOffer key={view.trade.id} view={view} act={act} />}
-      {view.phase === 'ended' && showEnd && <Victory view={view} onClose={() => setShowEnd(false)} onMenu={props.onMenu} onAgain={props.onAgain} />}
+      {view.phase === 'ended' && showEnd && <Victory view={view} onClose={() => setShowEnd(false)} onMenu={props.onMenu} onAgain={props.onAgain} standing={online && props.accounts && me !== null ? <Standing session={online} seat={me} /> : undefined} />}
 
       {session.cover !== null && (
         <div class="cover">

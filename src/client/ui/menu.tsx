@@ -1,15 +1,17 @@
 // Title screen, game setup, online lobby, rules and settings.
-import type { JSX } from 'preact';
+import type { ComponentChildren, JSX } from 'preact';
 import { useState } from 'preact/hooks';
 import { DEFAULT_SETTINGS, type Seat } from '../../engine/game.ts';
 import { COSTS, RESOURCES, CARD_KINDS, type BotLevel, type Settings } from '../../engine/types.ts';
-import { MAX_NAME } from '../../shared/protocol.ts';
+import type { Config } from '../../shared/api.ts';
+import { CODE_LENGTH, MAX_NAME } from '../../shared/protocol.ts';
 import type { Scenery } from '../scene/scene.ts';
 import type { OnlineSession, Speed } from '../session.ts';
 import { CARD_ART, RESOURCE_ART } from '../art.ts';
 import { BOT_NAMES, CARD_INFO, PLAYER_COLORS, RESOURCE_INFO } from '../theme.ts';
 import { Icon, Modal, Segmented, Toggle } from './common.tsx';
 import { CostLine } from './dialogs.tsx';
+import { Avatar, OpenRooms, SignInButton } from './social.tsx';
 
 export interface Prefs {
   name: string;
@@ -33,6 +35,8 @@ export function MainMenu(props: {
   onRejoin: () => void;
   onRules: () => void;
   onSettings: () => void;
+  onLeaderboard?: () => void;
+  account?: ComponentChildren;
 }) {
   const resume = props.canContinue || props.canRejoin;
   return (
@@ -44,12 +48,14 @@ export function MainMenu(props: {
         <h1>Settled</h1>
         <p>Settle the island, trade hard, and raise your forts before your rivals do.</p>
       </header>
+      {props.account}
       <nav>
         {props.canRejoin && <button class="btn primary big" onClick={props.onRejoin}>Rejoin your room</button>}
         {props.canContinue && <button class="btn primary big" onClick={props.onContinue}>Continue your game</button>}
         <button class={`btn big ${resume ? 'green' : 'primary'}`} onClick={props.onSolo}>Play against the computer</button>
         {props.online && <button class={`btn big ${resume ? 'blue' : 'green'}`} onClick={props.onOnline}>Play online with friends</button>}
         <button class="btn big blue" onClick={props.onPass}>Pass and play on one screen</button>
+        {props.onLeaderboard && <button class="btn big" onClick={props.onLeaderboard}><Icon name="trophy" size={19} />Leaderboard</button>}
         <div class="row">
           <button class="btn" onClick={props.onRules}><Icon name="help" size={17} />How to play</button>
           <button class="btn" onClick={props.onSettings}><Icon name="gear" size={17} />Settings</button>
@@ -148,32 +154,60 @@ export function Setup(props: { mode: 'solo' | 'pass'; prefs: Prefs; onName: (n: 
   );
 }
 
-export function OnlineEntry(props: { prefs: Prefs; code: string; onCreate: (name: string) => void; onJoin: (code: string, name: string) => void; onBack: () => void }) {
+export function OnlineEntry(props: {
+  prefs: Prefs;
+  code: string;
+  config: Config | null;
+  onCreate: (name: string, listed: boolean) => void;
+  onJoin: (code: string, name: string) => void;
+  onQuick: (name: string) => void;
+  onBack: () => void;
+  onError: (message: string) => void;
+}) {
+  const me = props.config?.me ?? null;
   const [name, setName] = useState(props.prefs.name);
   const [code, setCode] = useState(props.code);
-  const who = name.trim() || 'Player';
+  const [listed, setListed] = useState(false);
+  const who = me?.name ?? (name.trim() || 'Player');
+  const invited = !!props.code;
   return (
     <main class="menu panel setup">
       <button class="back" onClick={props.onBack}><Icon name="left" size={16} />Back</button>
-      <h2>Play online</h2>
-      <h3>Your name</h3>
-      <input id="online-name" maxLength={MAX_NAME} placeholder="Player" value={name} onInput={(e) => setName(e.currentTarget.value)} />
-      <h3>Join a friend</h3>
-      <form class="join" onSubmit={(e) => { e.preventDefault(); if (code.length === 5) props.onJoin(code, who); }}>
-        <input id="room-code" aria-label="Room code" class="code" maxLength={5} placeholder="CODE" autocomplete="off" value={code} onInput={(e) => setCode(e.currentTarget.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} />
-        <button class={`btn${props.code ? ' primary' : ''}`} type="submit" disabled={code.length !== 5}>Join room</button>
+      <h2>{invited ? `Join room ${props.code}` : 'Play online'}</h2>
+      {me ? (
+        <p class="playing-as"><Avatar name={me.name} photo={me.showPhoto ? me.photo : null} />Playing as <b>{me.name}</b></p>
+      ) : (
+        <>
+          <h3>Your name</h3>
+          <input id="online-name" maxLength={MAX_NAME} placeholder="Player" value={name} onInput={(e) => setName(e.currentTarget.value)} />
+          {props.config?.accounts && <SignInButton room={code.length === CODE_LENGTH ? code : undefined} onError={props.onError} label="Sign in with Google to be ranked" />}
+        </>
+      )}
+      {!invited && (
+        <>
+          <button class="btn primary big" onClick={() => props.onQuick(who)}>Quick play</button>
+          <h3>Join a friend</h3>
+        </>
+      )}
+      <form class="join" onSubmit={(e) => { e.preventDefault(); if (code.length === CODE_LENGTH) props.onJoin(code, who); }}>
+        <input id="room-code" aria-label="Room code" class="code" maxLength={CODE_LENGTH} placeholder="CODE" autocomplete="off" value={code} onInput={(e) => setCode(e.currentTarget.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} />
+        <button class={`btn${invited ? ' primary' : ''}`} type="submit" disabled={code.length !== CODE_LENGTH}>Join room</button>
       </form>
       <h3>Or host your own</h3>
-      <button class={`btn big${props.code ? '' : ' primary'}`} onClick={() => props.onCreate(who)}>Create a room</button>
+      <Toggle id="listed" label="Open to anyone" hint="Lists your room below, and fills it from quick play." checked={listed} onChange={setListed} />
+      <button class="btn big green" onClick={() => props.onCreate(who, listed)}>Create a room</button>
+      <h3>Open rooms</h3>
+      <OpenRooms onJoin={(room) => props.onJoin(room, who)} />
     </main>
   );
 }
 
-export function LobbyView({ session, onLeave }: { session: OnlineSession; onLeave: () => void }) {
+export function LobbyView({ session, config, onLeave, onError }: { session: OnlineSession; config: Config | null; onLeave: () => void; onError: (message: string) => void }) {
   const lobby = session.lobby;
   const [copied, setCopied] = useState('');
   if (!lobby) return <main class="menu panel"><h2>Reaching the room…</h2><button class="btn ghost" onClick={onLeave}>Cancel</button></main>;
   const host = lobby.you === lobby.host;
+  const mine = lobby.seats[lobby.you];
   const link = `${location.origin}${location.pathname}?room=${lobby.code}`;
   const copy = async () => {
     try {
@@ -194,19 +228,26 @@ export function LobbyView({ session, onLeave }: { session: OnlineSession; onLeav
         {lobby.seats.map((s, i) => (
           <li class="seat-row">
             <i class="swatch" style={{ background: PLAYER_COLORS[s.color]!.hex }} />
-            <span>{s.name}{i === lobby.you && ' (you)'}<small>{s.bot ? `Computer, ${s.bot}` : !s.connected ? 'Disconnected' : i === lobby.host ? 'Host' : 'Ready'}</small></span>
+            {s.member && <Avatar name={s.name} photo={s.photo} />}
+            <span>
+              {s.name}{i === lobby.you && ' (you)'}
+              <small>{s.bot ? `Computer, ${s.bot}` : !s.connected ? 'Disconnected' : i === lobby.host ? 'Host' : 'Ready'}</small>
+            </span>
+            {s.member && <span class="ranked" title="This result will count on the leaderboard"><Icon name="star" size={14} />ranked</span>}
             {host && i !== lobby.you && <button class="icon-btn" aria-label={`Remove ${s.name}`} onClick={() => session.send({ t: 'remove', seat: i })}><Icon name="close" size={15} /></button>}
           </li>
         ))}
       </ul>
+      {config?.accounts && mine && !mine.member && !config.me && <SignInButton room={lobby.code} before={() => session.stepOut()} onError={onError} label="Sign in so this game counts" />}
       <div class="swatches" role="radiogroup" aria-label="Your colour">
-        {PLAYER_COLORS.map((c, i) => <button type="button" role="radio" aria-label={c.name} aria-checked={lobby.seats[lobby.you]?.color === i} class={lobby.seats[lobby.you]?.color === i ? 'on' : ''} style={{ background: c.hex }} onClick={() => session.send({ t: 'color', color: i })} />)}
+        {PLAYER_COLORS.map((c, i) => <button type="button" role="radio" aria-label={c.name} aria-checked={mine?.color === i} class={mine?.color === i ? 'on' : ''} style={{ background: c.hex }} onClick={() => session.send({ t: 'color', color: i })} />)}
       </div>
       {host && lobby.seats.length < 4 && (
         <div class="row">
           {(['easy', 'medium', 'hard'] as const).map((l) => <button class="btn small ghost" onClick={() => session.send({ t: 'addBot', level: l })}><Icon name="plus" size={14} />{l} computer</button>)}
         </div>
       )}
+      <Toggle id="lobby-listed" disabled={!host} label="Open to anyone" hint="Lists this room for strangers and quick play." checked={lobby.listed} onChange={(listed) => session.send({ t: 'listed', listed })} />
       <SettingsFields value={lobby.settings} disabled={!host} onChange={(s) => session.send({ t: 'settings', settings: { ...lobby.settings, ...s } })} />
       <h3>Turn timer</h3>
       <Segmented label="Turn timer" disabled={!host} value={lobby.settings.turnSeconds} onChange={(turnSeconds) => session.send({ t: 'settings', settings: { ...lobby.settings, turnSeconds } })}

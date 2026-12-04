@@ -1,228 +1,247 @@
-// Online play, driven over real WebSockets the way a browser would.
+// Online play, driven over HTTP the way a browser would, with rooms kept in memory.
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import WebSocket from 'ws';
-import { decide } from '../src/bot/bot.ts';
 import { DEFAULT_SETTINGS } from '../src/engine/game.ts';
-import { seeded } from '../src/engine/rng.ts';
 import { startServer } from '../src/server/app.ts';
-import { DEFAULT_TIMING, Room } from '../src/server/room.ts';
-import type { ClientMessage, ServerMessage } from '../src/shared/protocol.ts';
+import { createRoom, DEFAULT_TIMING, handle, join, resultOf, tick } from '../src/server/room.ts';
+import type { MemoryStore } from '../src/server/store.ts';
+import type { LobbyPicture, Reply } from '../src/shared/protocol.ts';
+import { assertPrivate, Browser, pause, Player, playOut } from './client.ts';
 
-type Of<T extends ServerMessage['t']> = Extract<ServerMessage, { t: T }>;
-
-const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-async function connect(port: number) {
-  const socket = new WebSocket(`ws://127.0.0.1:${port}/ws`);
-  const log: ServerMessage[] = [];
-  const listeners = new Set<(m: ServerMessage) => void>();
-  socket.on('message', (data) => {
-    const message = JSON.parse(String(data)) as ServerMessage;
-    log.push(message);
-    for (const listener of [...listeners]) listener(message);
-  });
-  await new Promise<void>((resolve, reject) => {
-    socket.once('open', () => resolve());
-    socket.once('error', reject);
-  });
-  let cursor = 0;
-  return {
-    socket,
-    log,
-    listeners,
-    send: (message: ClientMessage) => socket.send(JSON.stringify(message)),
-    /** The next unread message of this type that passes the test. */
-    wait<T extends ServerMessage['t']>(type: T, test: (m: Of<T>) => boolean = () => true, ms = 5000): Promise<Of<T>> {
-      return new Promise((resolve, reject) => {
-        const scan = () => {
-          while (cursor < log.length) {
-            const m = log[cursor++]!;
-            if (m.t === type && test(m as Of<T>)) {
-              listeners.delete(scan);
-              clearTimeout(timer);
-              resolve(m as Of<T>);
-              return;
-            }
-          }
-        };
-        const timer = setTimeout(() => {
-          listeners.delete(scan);
-          reject(new Error(`No matching "${type}" message within ${ms} ms`));
-        }, ms);
-        listeners.add(scan);
-        scan();
-      });
-    },
-  };
-}
-
-type Client = Awaited<ReturnType<typeof connect>>;
-
-/** Fails if a message tells a seat something it should not know. */
-function assertPrivate(m: ServerMessage): void {
-  if (m.t !== 'state') return;
-  const { view, events } = m;
-  for (const key of ['deck', 'rng', 'diceBag']) assert.ok(!(key in view), `view leaks ${key}`);
-  if (view.phase === 'ended') return;
-  view.players.forEach((p, seat) => {
-    if (seat === view.you) return;
-    assert.equal(p.hand, null, 'another hand is visible');
-    assert.equal(p.cards, null, 'other cards are visible');
-  });
-  for (const e of events) {
-    if (e.k === 'steal' && e.from !== view.you && e.to !== view.you) assert.equal(e.resource, null);
-    if (e.k === 'buyCard' && e.player !== view.you) assert.equal(e.card, null);
-  }
-}
-
-/** Plays a seat from what that seat is sent, one message at a time. */
-function autoplay(client: Client, seed: number, errors: string[]): void {
-  const random = seeded(seed);
-  let latest: Of<'state'> | null = null;
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const plan = () => {
-    timer ??= setTimeout(() => {
-      timer = null;
-      const view = latest?.view;
-      if (!view || view.phase === 'ended' || client.socket.readyState !== WebSocket.OPEN) return;
-      const action = decide(view, view.you!, 'medium', random);
-      if (action) client.send({ t: 'action', action });
-    }, 95);
-  };
-  client.listeners.add((m) => {
-    if (m.t === 'state') latest = m;
-    if (m.t === 'error') errors.push(m.message);
-    if (m.t === 'state' || m.t === 'error') plan();
-  });
-}
-
-async function room(port: number, names: string[]) {
-  const clients: Client[] = [];
-  const tokens: string[] = [];
-  let code = '';
-  for (const [i, name] of names.entries()) {
-    const client = await connect(port);
-    client.send(i === 0 ? { t: 'create', name } : { t: 'join', code, name });
-    const joined = await client.wait('joined');
-    code = joined.code;
-    clients.push(client);
-    tokens.push(joined.token);
-  }
-  return { code, clients, tokens };
-}
+const lobby = (p: Player) => p.picture as LobbyPicture;
 
 describe('online rooms', () => {
   let server: Awaited<ReturnType<typeof startServer>>;
+  let base = '';
+  let store: MemoryStore;
   before(async () => {
-    server = await startServer({ port: 0, publicDir: 'dist/public', timing: { pace: 0.002, graceMs: 150 } });
+    server = await startServer({ port: 0, publicDir: 'dist/public', env: {}, timing: { pace: 0.002, graceMs: 150 }, limits: { requests: 1e9, rooms: 1e9 } });
+    base = `http://127.0.0.1:${server.port}`;
+    store = server.services.store as MemoryStore;
   });
   after(() => server.close());
 
+  const pair = async () => {
+    const host = new Player(base);
+    const guest = new Player(base);
+    await host.create('Asha');
+    await guest.join(host.code, 'Ravi');
+    await host.sync();
+    return [host, guest] as const;
+  };
+
   it('plays a whole game between two people and two computers', { timeout: 150_000 }, async () => {
-    const { clients, code } = await room(server.port, ['Asha', 'Ravi']);
-    const [host, guest] = clients as [Client, Client];
-    assert.match(code, /^[A-Z2-9]{5}$/);
+    const [host, guest] = await pair();
+    assert.match(host.code, /^[A-Z2-9]{5}$/);
+    await host.send({ t: 'settings', settings: { ...DEFAULT_SETTINGS, targetGlory: 8, turnSeconds: 0 } });
+    await host.send({ t: 'addBot', level: 'medium' });
+    await host.send({ t: 'addBot', level: 'hard' });
+    await guest.sync();
+    assert.equal(lobby(guest).seats.length, 4);
+    assert.equal(new Set(lobby(guest).seats.map((s) => s.color)).size, 4);
+    assert.equal(lobby(guest).settings.targetGlory, 8);
+    assert.equal(lobby(guest).seats[lobby(guest).you]!.name, 'Ravi');
 
-    host.send({ t: 'settings', settings: { ...DEFAULT_SETTINGS, targetGlory: 8, turnSeconds: 0 } });
-    host.send({ t: 'addBot', level: 'medium' });
-    host.send({ t: 'addBot', level: 'hard' });
-    const lobby = await guest.wait('lobby', (m) => m.seats.length === 4);
-    assert.equal(new Set(lobby.seats.map((s) => s.color)).size, 4);
-    assert.equal(lobby.settings.targetGlory, 8);
-    assert.equal(lobby.seats[lobby.you]!.name, 'Ravi');
+    await host.send({ t: 'start' });
+    const { refused } = await playOut([host, guest]);
+    assert.equal(host.table.view.winner, guest.table.view.winner);
+    assert.ok(host.table.view.players[host.table.view.winner!]!.glory >= 8);
+    assert.notEqual(host.table.view.you, guest.table.view.you);
+    assert.equal(host.table.ranked, false);
+    assert.equal(host.table.ratings, null);
+    assert.ok(refused.length < 5, `too many refused moves: ${refused.join(' | ')}`);
+    // The rows a live query would watch hold each person's own picture, and nothing for computers.
+    const rows = store.views.get(host.code)!;
+    assert.equal(rows.length, 2);
+    for (const row of rows) assertPrivate(row.body);
 
-    const errors: string[] = [];
-    for (const [i, client] of clients.entries()) {
-      client.listeners.add(assertPrivate);
-      autoplay(client, 40 + i, errors);
-    }
-    host.send({ t: 'start' });
-    const ended = await Promise.all(clients.map((c) => c.wait('state', (m) => m.view.phase === 'ended', 140_000)));
-    assert.equal(ended[0]!.view.winner, ended[1]!.view.winner);
-    assert.ok(ended[0]!.view.players[ended[0]!.view.winner!]!.glory >= 8);
-    assert.notEqual(ended[0]!.view.you, ended[1]!.view.you);
-    assert.ok(errors.length < 5, `too many refused moves: ${errors.join(' | ')}`);
-
-    host.send({ t: 'rematch' });
-    const again = await host.wait('lobby');
-    assert.equal(again.seats.length, 4);
-    for (const c of clients) c.send({ t: 'leave' });
-    for (const c of clients) c.socket.close();
+    await host.send({ t: 'rematch' });
+    assert.equal(lobby(host).seats.length, 4);
+    await guest.send({ t: 'leave' });
+    await host.send({ t: 'leave' });
+    assert.ok(!store.rooms.has(host.code), 'an empty room is closed');
   });
 
   it('keeps strangers and bad moves out', async () => {
-    const stranger = await connect(server.port);
-    stranger.socket.send('not json');
-    stranger.send({ t: 'join', code: 'ZZZZZ', name: 'Nobody' });
-    assert.equal((await stranger.wait('error')).fatal, true);
+    const stranger = new Player(base);
+    assert.equal((await stranger.join('ZZZZZ', 'Nobody')).fatal, true);
+    assert.equal((await stranger.join('no', 'Nobody')).fatal, true);
 
-    const { clients, code } = await room(server.port, ['Asha', 'Ravi']);
-    const [host, guest] = clients as [Client, Client];
-    host.send({ t: 'color', color: 1 });
-    assert.match((await host.wait('error')).message, /colour/);
-    guest.send({ t: 'start' });
-    guest.send({ t: 'addBot', level: 'easy' });
-    await pause(100);
-    assert.equal(server.rooms.get(code)!.game, null);
-    assert.equal(server.rooms.get(code)!.seats.length, 2);
+    const [host, guest] = await pair();
+    assert.match((await host.send({ t: 'color', color: 1 })).error!, /colour/);
+    await guest.send({ t: 'start' });
+    await guest.send({ t: 'addBot', level: 'easy' });
+    await guest.send({ t: 'remove', seat: 0 });
+    await host.sync();
+    assert.equal(host.picture.t, 'lobby');
+    assert.equal(lobby(host).seats.length, 2);
 
-    host.send({ t: 'start' });
-    const first = await host.wait('state');
-    const waiting = first.view.you === first.view.current ? guest : host;
-    waiting.send({ t: 'action', action: { type: 'placeVillage', vertex: 0 } });
-    assert.match((await waiting.wait('error')).message, /not your turn/i);
-    waiting.socket.send(JSON.stringify({ t: 'action', action: { type: 'discard', cards: 'all' } }));
-    await waiting.wait('error');
+    await host.send({ t: 'start' });
+    await guest.sync();
+    const waiting = host.table.view.you === host.table.view.current ? guest : host;
+    assert.match((await waiting.send({ t: 'action', action: { type: 'placeVillage', vertex: 0 } })).error!, /not your turn/i);
+    assert.ok((await waiting.send({ t: 'action', action: { type: 'discard', cards: 'all' } as never })).error);
+    assert.ok((await waiting.send({ t: 'action', action: null as never })).error);
+    assert.ok((await waiting.send({ t: 'fly' } as never)).error);
 
-    const late = await connect(server.port);
-    late.send({ t: 'join', code, name: 'Late' });
-    assert.match((await late.wait('error')).message, /already started/);
-    for (const c of [...clients, late, stranger]) c.socket.close();
+    const late = new Player(base);
+    assert.match((await late.join(host.code, 'Late')).error!, /already started/);
+
+    // A borrowed token cannot play, and neither can a made-up one.
+    const intruder = new Player(base);
+    intruder.code = host.code;
+    intruder.token = 'guess';
+    assert.equal((await intruder.sync()).fatal, true);
+    intruder.token = host.token;
+    assert.equal((await intruder.send({ t: 'chat', text: 'hi' })).fatal, true);
+  });
+
+  it('accepts changes only from its own pages', async () => {
+    const browser = new Browser(base);
+    const elsewhere = await browser.request('POST', '/api/rooms', { name: 'x' }, { origin: 'https://example.com' });
+    assert.equal(elsewhere.status, 403);
+    assert.equal((await browser.request('POST', '/api/rooms', 'not json')).status, 400);
+    assert.equal((await browser.request('POST', '/api/rooms', { name: 'x'.repeat(20_000) })).status, 413);
+    assert.equal((await browser.request('GET', '/api/leaderboard')).status, 404);
+    assert.equal((await browser.request('POST', '/api/auth/google', {})).status, 404);
+    assert.equal((await browser.request('GET', '/api/nothing')).status, 404);
+    const config = await browser.request<{ accounts: boolean; realtimeUrl: null; me: null }>('GET', '/api/config');
+    assert.deepEqual(config.data, { accounts: false, realtimeUrl: null, me: null, resume: null } as never);
+  });
+
+  it('shares chat with everyone, and cleans it', async () => {
+    const [host, guest] = await pair();
+    await guest.send({ t: 'chat', text: '  hello‮   there \n' + 'x'.repeat(500) });
+    await host.sync();
+    const line = host.update!.chat.at(-1)!;
+    assert.equal(line.name, 'Ravi');
+    assert.ok(line.text.startsWith('hello there x'));
+    assert.equal(line.text.length, 140);
+    await guest.send({ t: 'chat', text: 'too soon' });
+    await host.sync();
+    assert.equal(host.update!.chat.length, 1);
   });
 
   it('covers for a dropped player and lets them back in', async () => {
-    const { clients, code, tokens } = await room(server.port, ['Asha', 'Ravi']);
-    const [host, guest] = clients as [Client, Client];
-    host.send({ t: 'start' });
-    const seat = (await guest.wait('state')).view.you!;
-    guest.socket.close();
-    await host.wait('state', (m) => m.away[seat] === true);
+    const [host, guest] = await pair();
+    await host.send({ t: 'start' });
+    await guest.sync();
+    const seat = guest.table.view.you!;
+    await guest.sync({ bye: true });
+    await pause(200);
+    await host.until((p) => p.t === 'table' && p.away[seat] === true);
 
-    const back = await connect(server.port);
-    back.send({ t: 'resume', code, token: tokens[1]! });
-    const state = await back.wait('state');
-    assert.equal(state.view.you, seat);
-    assert.equal(state.away[seat], false);
-    assert.ok(state.view.players[seat]!.hand);
+    const old = new Player(base);
+    Object.assign(old, { code: guest.code, token: guest.token, conn: guest.conn });
+    const back = new Player(base);
+    await back.resume(host.code, guest.token);
+    assert.equal(back.table.view.you, seat);
+    assert.equal(back.table.away[seat], false);
+    assert.ok(back.table.view.players[seat]!.hand);
+    // The older window is told to stand down.
+    assert.match((await old.sync()).error!, /another window/);
 
-    back.send({ t: 'leave' });
-    await pause(100);
-    assert.equal(server.rooms.get(code)!.seats[seat]!.bot, 'medium');
-    const thief = await connect(server.port);
-    thief.send({ t: 'resume', code, token: tokens[1]! });
-    assert.equal((await thief.wait('error')).fatal, true);
-    for (const c of [host, back, thief]) c.socket.close();
+    await back.send({ t: 'leave' });
+    assert.equal(store.rooms.get(host.code)!.seats[seat]!.bot, 'medium');
+    const thief = new Player(base);
+    assert.equal((await thief.resume(host.code, guest.token)).fatal, true);
+  });
+
+  it('frees a lobby seat and passes on the host', async () => {
+    const [host, guest] = await pair();
+    await host.sync({ bye: true });
+    await pause(200);
+    const seen = await guest.until((p) => p.t === 'lobby' && p.seats.length === 1);
+    assert.equal((seen.picture as LobbyPicture).host, 0);
+    assert.equal((await host.resume()).fatal, true);
+  });
+
+  it('lets strangers find public rooms', async () => {
+    const first = new Player(base);
+    await first.quick('Asha');
+    assert.equal(lobby(first).listed, true);
+    const hidden = new Player(base);
+    await hidden.create('Private');
+    const list = await new Browser(base).request<{ rooms: { code: string; host: string }[] }>('GET', '/api/rooms');
+    assert.ok(list.data.rooms.some((r) => r.code === first.code && r.host === 'Asha'));
+    assert.ok(!list.data.rooms.some((r) => r.code === hidden.code));
+    const second = new Player(base);
+    await second.quick('Ravi');
+    assert.equal(second.code, first.code);
+    await first.send({ t: 'listed', listed: false });
+    const third = new Player(base);
+    await third.quick('Tara');
+    assert.notEqual(third.code, first.code);
+  });
+
+  it('takes turns safely when requests arrive together', async () => {
+    const host = new Player(base);
+    await host.create('Asha');
+    const guests = Array.from({ length: 6 }, () => new Player(base));
+    const replies: Reply[] = await Promise.all(guests.map((g, i) => g.join(host.code, `G${i}`)));
+    assert.equal(replies.filter((r) => r.joined).length, 3);
+    await host.sync();
+    assert.equal(lobby(host).seats.length, 4);
   });
 
   it('serves only its own files', async () => {
-    const base = `http://127.0.0.1:${server.port}`;
     assert.equal((await fetch(`${base}/health`)).status, 200);
     assert.equal((await fetch(`${base}/../package.json`)).status, 404);
     assert.equal((await fetch(`${base}/server.js`)).status, 404);
   });
 });
 
-describe('turn timer', () => {
-  it('moves for a player who runs out of time', async () => {
-    const table = new Room('TEST1', DEFAULT_TIMING, () => {});
-    const peer = () => ({ send: () => {} });
-    const host = table.join('Asha', peer()) as { token: string };
-    table.join('Ravi', peer());
-    table.settings = { ...table.settings, turnSeconds: 0.04 };
-    table.handle(host.token, { t: 'start' });
-    await pause(400);
-    assert.ok(table.game!.setupStep >= 2, `only ${table.game!.setupStep} placements happened`);
-    table.destroy();
+describe('a room without a server', () => {
+  const context = { timing: DEFAULT_TIMING };
+  const seated = (now: number) => {
+    const room = createRoom('TEST1', false, now);
+    const first = join(room, 'Asha', { user: 'u1', name: 'Asha', photo: null }, now, DEFAULT_TIMING);
+    join(room, 'Ravi', null, now, DEFAULT_TIMING);
+    assert.ok('seat' in first);
+    return room;
+  };
+
+  it('moves for a player who runs out of time', () => {
+    let now = 1_000_000;
+    const room = seated(now);
+    handle(room, 0, { t: 'start' }, now, context);
+    for (let i = 0; i < 4; i++) {
+      for (const s of room.seats) s.seen = now;
+      assert.ok(room.clock, 'a person is on the clock');
+      now = room.clock!.deadline + 1;
+      for (const s of room.seats) s.seen = now;
+      tick(room, now, context);
+    }
+    assert.ok(room.game!.setupStep >= 2, `only ${room.game!.setupStep} placements happened`);
+  });
+
+  it('writes down an abandoned game once, as walked out on', () => {
+    let now = 5_000_000;
+    const room = seated(now);
+    handle(room, 0, { t: 'start' }, now, context);
+    assert.equal(resultOf(room, now), null);
+    // Let the clock play through the opening.
+    while (room.game!.phase === 'setupVillage' || room.game!.phase === 'setupRoad') {
+      now = room.clock!.deadline + 1;
+      for (const s of room.seats) s.seen = now;
+      tick(room, now, context);
+    }
+    room.closed = true;
+    const result = resultOf(room, now)!;
+    assert.equal(result.abandoned, true);
+    const mine = result.players.find((p) => p.user === 'u1')!;
+    assert.equal(mine.forfeit, true);
+    assert.equal(mine.place, 2);
+    room.match!.recorded = true;
+    assert.equal(resultOf(room, now), null);
+  });
+
+  it('forgets a lobby once nobody is left', () => {
+    let now = 9_000_000;
+    const room = seated(now);
+    now += DEFAULT_TIMING.staleMs + DEFAULT_TIMING.graceMs + 1;
+    tick(room, now, context);
+    assert.equal(room.seats.length, 0);
+    assert.equal(room.closed, true);
   });
 });

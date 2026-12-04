@@ -1,4 +1,5 @@
 // Trading, discarding, card play and the end of the game.
+import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { bag, covers, emptyBag, total } from '../../engine/bag.ts';
 import { pips } from '../../engine/board.ts';
@@ -292,7 +293,7 @@ export function StatsPanel({ view }: { view: GameView }) {
   );
 }
 
-export function Victory(props: { view: GameView; onClose: () => void; onMenu: () => void; onAgain?: () => void }) {
+export function Victory(props: { view: GameView; onClose: () => void; onMenu: () => void; onAgain?: () => void; standing?: ComponentChildren }) {
   const { view } = props;
   const winner = view.winner!;
   const order = view.players.map((_, i) => i).sort((a, b) => view.players[b]!.glory - view.players[a]!.glory);
@@ -315,6 +316,7 @@ export function Victory(props: { view: GameView; onClose: () => void; onMenu: ()
           );
         })}
       </ol>
+      {props.standing}
       <StatsPanel view={view} />
       <footer>
         <button class="btn ghost" onClick={props.onMenu}>Main menu</button>
