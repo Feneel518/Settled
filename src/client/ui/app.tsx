@@ -173,10 +173,17 @@ export function App() {
         ? { top: 0, bottom: Math.max(0, window.innerHeight - (menu?.top ?? window.innerHeight * 0.4)), left: 0, right: 0 }
         : { top: 8, bottom: 8, left: menu?.right ?? 440, right: 0 });
     };
-    const t = setTimeout(place, 30);
+    // Menus grow as rooms, rankings and accounts arrive, and the island moves out of their way.
+    const grown = new ResizeObserver(place);
+    const t = setTimeout(() => {
+      place();
+      const menu = document.querySelector('.menu');
+      if (menu) grown.observe(menu);
+    }, 30);
     window.addEventListener('resize', place);
     return () => {
       clearTimeout(t);
+      grown.disconnect();
       window.removeEventListener('resize', place);
     };
   }, [screen.s, scene, session]);

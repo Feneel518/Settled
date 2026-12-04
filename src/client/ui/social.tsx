@@ -1,5 +1,5 @@
 // Signing in, the leaderboard, player profiles and the list of open rooms.
-import type { ComponentChildren } from 'preact';
+import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import type { Config, Leaderboard, MatchSummary, Me, OpenRoom, Period, Profile, Ranked } from '../../shared/api.ts';
 import { MAX_NAME } from '../../shared/protocol.ts';
@@ -14,11 +14,12 @@ export function ordinal(n: number): string {
 export const signed = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '±0');
 const many = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-export function Avatar({ name, photo, big }: { name: string; photo: string | null; big?: boolean }) {
+/** A face for a player: their photo, or their initial on their banner colour or a colour of their own. */
+export function Avatar({ name, photo, big, banner }: { name: string; photo: string | null; big?: boolean; banner?: string }) {
   const [broken, setBroken] = useState(false);
   const hue = [...name].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 360;
   return (
-    <span class={`face${big ? ' big' : ''}`} style={{ background: `hsl(${hue} 75% 45%)` }} aria-hidden="true">
+    <span class={`portrait${big ? ' big' : ''}${banner ? ' banner' : ''}`} style={{ background: banner ?? `hsl(${hue} 75% 40%)`, '--ring': banner } as JSX.CSSProperties} aria-hidden="true">
       {photo && !broken ? <img src={photo} alt="" referrerpolicy="no-referrer" onError={() => setBroken(true)} /> : name.slice(0, 1).toUpperCase()}
     </span>
   );
@@ -183,47 +184,50 @@ export function ProfileScreen(props: { id: string; me: Me | null; onBack: () => 
   ] : [];
 
   return (
-    <main class="menu panel setup wide">
-      <button class="back" onClick={props.onBack}><Icon name="left" size={16} />Back</button>
-      {!p ? <Waiting error={profile.error} retry={profile.reload} /> : (
-        <>
-          <header class="who-is">
-            <Avatar name={p.name} photo={p.photo} big />
-            <div>
-              <h2>{p.name}</h2>
-              <p class="note">{p.place ? `${ordinal(p.place)} on the leaderboard` : 'Not ranked yet'}, joined {new Date(p.joined).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</p>
+    <>
+      <main class="menu panel setup wide">
+        <button class="back" onClick={props.onBack}><Icon name="left" size={16} />Back</button>
+        {!p ? <Waiting error={profile.error} retry={profile.reload} /> : (
+          <>
+            <header class="who-is">
+              <Avatar name={p.name} photo={p.photo} big />
+              <div>
+                <h2>{p.name}</h2>
+                <p class="note">{p.place ? `${ordinal(p.place)} on the leaderboard` : 'Not ranked yet'}, joined {new Date(p.joined).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</p>
+              </div>
+            </header>
+            <dl class="figures">{stats.map(([label, value]) => <div><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+            <h3>Recent games</h3>
+            {p.matches.length ? <ul class="matches">{p.matches.map((m) => <Game key={m.id} match={m} of={p.id} />)}</ul> : <p class="note">No finished games yet.</p>}
+          </>
+        )}
+        {mine && (
+          <>
+            <h3>Your account</h3>
+            <form class="join" onSubmit={(e) => { e.preventDefault(); if (name.trim()) void change({ name }); }}>
+              <input aria-label="Display name" maxLength={MAX_NAME} value={name} onInput={(e) => setName(e.currentTarget.value)} />
+              <button class="btn" type="submit" disabled={busy || !name.trim() || name.trim() === props.me!.name}>Save name</button>
+            </form>
+            <Toggle id="photo" disabled={busy} label="Show my Google photo" hint="Other players see it next to your name." checked={props.me!.showPhoto} onChange={(showPhoto) => void change({ showPhoto })} />
+            <p class="note">Signed in as {props.me!.email}. <a href="/privacy" target="_blank" rel="noopener">What Settled stores about you</a></p>
+            <div class="row">
+              <button class="btn" disabled={busy} onClick={() => void attempt(async () => { await signOut(); props.onChanged(null); props.onBack(); })}>Sign out</button>
+              <button class="btn ghost danger" disabled={busy} onClick={() => setDeleting(true)}>Delete my account</button>
             </div>
-          </header>
-          <dl class="figures">{stats.map(([label, value]) => <div><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-          <h3>Recent games</h3>
-          {p.matches.length ? <ul class="matches">{p.matches.map((m) => <Game key={m.id} match={m} of={p.id} />)}</ul> : <p class="note">No finished games yet.</p>}
-        </>
+          </>
+        )}
+      </main>
+      {/* Outside the menu, so the veil covers the whole screen. */}
+      {deleting && (
+        <Modal title="Delete your account?" onClose={() => setDeleting(false)}>
+          <p>Your profile, rating and sign-in are removed for good. Games you played stay in other players' histories under "Former player".</p>
+          <footer>
+            <button class="btn ghost" onClick={() => setDeleting(false)}>Keep my account</button>
+            <button class="btn danger-fill" disabled={busy} onClick={() => void attempt(async () => { await api('me', { method: 'DELETE' }); setDeleting(false); props.onChanged(null); props.onBack(); })}>Delete for good</button>
+          </footer>
+        </Modal>
       )}
-      {mine && (
-        <>
-          <h3>Your account</h3>
-          <form class="join" onSubmit={(e) => { e.preventDefault(); if (name.trim()) void change({ name }); }}>
-            <input aria-label="Display name" maxLength={MAX_NAME} value={name} onInput={(e) => setName(e.currentTarget.value)} />
-            <button class="btn" type="submit" disabled={busy || !name.trim() || name.trim() === props.me!.name}>Save name</button>
-          </form>
-          <Toggle id="photo" disabled={busy} label="Show my Google photo" hint="Other players see it next to your name." checked={props.me!.showPhoto} onChange={(showPhoto) => void change({ showPhoto })} />
-          <p class="note">Signed in as {props.me!.email}. <a href="/privacy" target="_blank" rel="noopener">What Settled stores about you</a></p>
-          <div class="row">
-            <button class="btn" disabled={busy} onClick={() => void attempt(async () => { await signOut(); props.onChanged(null); props.onBack(); })}>Sign out</button>
-            <button class="btn ghost danger" disabled={busy} onClick={() => setDeleting(true)}>Delete my account</button>
-          </div>
-          {deleting && (
-            <Modal title="Delete your account?" onClose={() => setDeleting(false)}>
-              <p>Your profile, rating and sign-in are removed for good. Games you played stay in other players' histories under "Former player".</p>
-              <footer>
-                <button class="btn ghost" onClick={() => setDeleting(false)}>Keep my account</button>
-                <button class="btn danger-fill" disabled={busy} onClick={() => void attempt(async () => { await api('me', { method: 'DELETE' }); setDeleting(false); props.onChanged(null); props.onBack(); })}>Delete for good</button>
-              </footer>
-            </Modal>
-          )}
-        </>
-      )}
-    </main>
+    </>
   );
 }
 

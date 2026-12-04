@@ -227,8 +227,7 @@ export function LobbyView({ session, config, onLeave, onError }: { session: Onli
       <ul class="seat-list">
         {lobby.seats.map((s, i) => (
           <li class="seat-row">
-            <i class="swatch" style={{ background: PLAYER_COLORS[s.color]!.hex }} />
-            {s.member && <Avatar name={s.name} photo={s.photo} />}
+            <Avatar name={s.name} photo={s.photo} banner={PLAYER_COLORS[s.color]!.hex} />
             <span>
               {s.name}{i === lobby.you && ' (you)'}
               <small>{s.bot ? `Computer, ${s.bot}` : !s.connected ? 'Disconnected' : i === lobby.host ? 'Host' : 'Ready'}</small>
@@ -243,8 +242,9 @@ export function LobbyView({ session, config, onLeave, onError }: { session: Onli
         {PLAYER_COLORS.map((c, i) => <button type="button" role="radio" aria-label={c.name} aria-checked={mine?.color === i} class={mine?.color === i ? 'on' : ''} style={{ background: c.hex }} onClick={() => session.send({ t: 'color', color: i })} />)}
       </div>
       {host && lobby.seats.length < 4 && (
-        <div class="row">
-          {(['easy', 'medium', 'hard'] as const).map((l) => <button class="btn small ghost" onClick={() => session.send({ t: 'addBot', level: l })}><Icon name="plus" size={14} />{l} computer</button>)}
+        <div class="add-bot" role="group" aria-label="Add a computer player">
+          <h3>Add a computer</h3>
+          {(['easy', 'medium', 'hard'] as const).map((l) => <button class="btn small ghost" aria-label={`Add computer, ${l}`} onClick={() => session.send({ t: 'addBot', level: l })}><Icon name="plus" size={14} />{l[0]!.toUpperCase() + l.slice(1)}</button>)}
         </div>
       )}
       <Toggle id="lobby-listed" disabled={!host} label="Open to anyone" hint="Lists this room for strangers and quick play." checked={lobby.listed} onChange={(listed) => session.send({ t: 'listed', listed })} />

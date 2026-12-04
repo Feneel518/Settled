@@ -27,7 +27,8 @@ export interface RoomStore {
   count(): Promise<number>;
 }
 
-const accountsIn = (room: RoomData) => room.seats.flatMap((s) => (!s.bot && s.user ? [s.user] : []));
+/** Accounts with a room to come back to: a finished game is not offered again. */
+const accountsIn = (room: RoomData) => (room.game?.phase === 'ended' ? [] : room.seats.flatMap((s) => (!s.bot && s.user ? [s.user] : [])));
 
 export class MemoryStore implements RoomStore {
   readonly rooms = new Map<string, RoomData>();
