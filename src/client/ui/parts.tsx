@@ -7,31 +7,19 @@ import { QUICK_CHAT, MAX_CHAT } from '../../shared/protocol.ts';
 import type { ChatLine } from '../session.ts';
 import { CARD_INFO, PLAYER_COLORS, RESOURCE_INFO } from '../theme.ts';
 import { BACK_ART, RESOURCE_ART } from '../art.ts';
+import { DIE_IMG, UI_ICON } from '../sprites.ts';
 import { BagChips, Chip, Icon } from './common.tsx';
 
-const FACING: Record<number, [number, number]> = { 1: [0, 0], 2: [0, -90], 3: [-90, 0], 4: [90, 0], 5: [0, 90], 6: [0, 180] };
-const DOTS: Record<number, number[]> = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
-
+/** A painted die. A new roll tumbles it in from above. */
 function Die({ value, spin, red }: { value: number; spin: number; red?: boolean }) {
-  const [x, y] = FACING[value]!;
-  return (
-    <span class={`die${red ? ' red' : ''}`}>
-      <span class="cube" style={{ transform: `translateZ(-19px) rotateX(${x + spin * 360}deg) rotateY(${y + spin * (red ? -360 : 360)}deg)` }}>
-        {[1, 2, 3, 4, 5, 6].map((face) => (
-          <span class={`face f${face}`}>
-            {Array.from({ length: 9 }, (_, i) => <i class={DOTS[face]!.includes(i) ? 'dot' : ''} />)}
-          </span>
-        ))}
-      </span>
-    </span>
-  );
+  return <img key={spin} class={`die${red ? ' red' : ''}${spin ? ' rolled' : ''}`} src={DIE_IMG[red ? 'red' : 'white'][value - 1]} alt="" />;
 }
 
 export function Dice({ dice, spin }: { dice: [number, number] | null; spin: number }) {
   return (
     <div class={`dice${dice ? '' : ' idle'}`} aria-live="polite" aria-label={dice ? `Rolled ${dice[0] + dice[1]}` : 'Dice not rolled yet'}>
-      <Die value={dice?.[0] ?? 5} spin={spin} red />
-      <Die value={dice?.[1] ?? 2} spin={spin} />
+      <Die value={dice?.[1] ?? 5} spin={spin} />
+      <Die value={dice?.[0] ?? 2} spin={spin} red />
       {dice && <b class={dice[0] + dice[1] === 7 ? 'seven' : ''}>{dice[0] + dice[1]}</b>}
     </div>
   );
@@ -64,8 +52,8 @@ export function PlayerCard({ view, seat, away }: { view: GameView; seat: number;
       <span class="tallies">
         <span class={risky ? 'warn' : ''} title="Resource cards"><img class="mini-card" src={BACK_ART.resource} alt="Resource cards" />{p.handCount}</span>
         <span title="Action cards"><img class="mini-card" src={BACK_ART.action} alt="Action cards" />{p.cardCount}</span>
-        <span class={view.roadAward === seat ? 'award' : ''} title={view.roadAward === seat ? 'Holds Longest Road (+2)' : 'Longest road'}><Icon name="road" size={14} />{p.roadLength}</span>
-        <span class={view.armyAward === seat ? 'award' : ''} title={view.armyAward === seat ? 'Largest Army (+2)' : 'Knights played'}><Icon name="sword" size={14} />{p.knights}</span>
+        <span class={view.roadAward === seat ? 'award' : ''} title={view.roadAward === seat ? 'Holds Longest Road (+2)' : 'Longest road'}><i class="road-mark" aria-hidden="true" />{p.roadLength}</span>
+        <span class={view.armyAward === seat ? 'award' : ''} title={view.armyAward === seat ? 'Largest Army (+2)' : 'Knights played'}><img class="tally-icon" src={UI_ICON.shield} alt="" />{p.knights}</span>
       </span>
     </div>
   );

@@ -1,15 +1,22 @@
-// The flat board: the island seen from straight above, one clear picture on every
-// tile. It shows the same things and takes the same taps as the 3D island.
+// The flat board: the island seen from straight above, with painted tiles, pieces and
+// harbour ships. It shows the same things and takes the same taps as the 3D island.
 import { pips } from '../../engine/board.ts';
 import type { Board, GameEvent, GameView, Harbor, Hex } from '../../engine/types.ts';
 import type { BoardView, Insets, Target } from '../board.ts';
-import { ICONS, PLAYER_COLORS, RESOURCE_INFO, TERRAIN_COLOR } from '../theme.ts';
-import { TILE_ART, type Drawing } from './art.ts';
+import { PLAYER_COLORS } from '../theme.ts';
+import { BANDIT_IMG, PIECE_IMG, SHIP_IMG, TILE_IMG } from '../sprites.ts';
 
 /** Drawing units per tile radius. */
 const U = 100;
-const PORT_OUT = 0.66;
-const PORT_R = 33;
+/** How far a harbour ship floats off the coast, in tile radii past the edge. */
+const PORT_OUT = 0.82;
+/** A harbour ship's size, in drawing units. */
+const SHIP_W = 64;
+const SHIP_H = 115;
+/** A tile picture, rim included, spans this much around the tile's centre. */
+const TILE_W = 177;
+const TILE_H = 204;
+const INK = '#1c2b45';
 
 type Attrs = Record<string, string | number>;
 type Point = { x: number; y: number };
@@ -36,51 +43,37 @@ export function tone(hex: string, amount: number): string {
   return '#' + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - k) + to * k).toString(16).padStart(2, '0')).join('');
 }
 
-function draw(parent: Element, drawing: Drawing): SVGGElement {
-  const group = el('g', drawing.transform ? { transform: drawing.transform } : {}, parent);
-  for (const shape of drawing.shapes) {
-    const path = el('path', { d: shape.d, fill: shape.fill }, group);
-    if (shape.stroke) {
-      path.setAttribute('stroke', shape.stroke);
-      path.setAttribute('stroke-width', String(shape.width ?? 2));
-      path.setAttribute('stroke-linejoin', 'round');
-      path.setAttribute('stroke-linecap', 'round');
-    }
-  }
-  return group;
-}
-
 function label(parent: Element, text: string, x: number, y: number, size: number, fill: string): void {
   el('text', { x, y, 'font-size': size, fill, 'text-anchor': 'middle', class: 'figure' }, parent).textContent = text;
 }
 
+function image(parent: Element, href: string, x: number, y: number, width: number, height: number, attrs: Attrs = {}): SVGImageElement {
+  return el('image', { href, x, y, width, height, preserveAspectRatio: 'none', ...attrs }, parent);
+}
+
+/** The number on a tile: a white square card with the odds shown as dots. */
 function token(parent: Element, n: number): SVGGElement {
-  const group = el('g', { class: 'token', transform: 'translate(0 24)' }, parent);
+  const group = el('g', { class: 'token', transform: 'translate(0 22)' }, parent);
   const hot = n === 6 || n === 8;
-  const ink = hot ? '#e0103a' : '#12305c';
-  el('circle', { cy: 4, r: 36, fill: '#503200', 'fill-opacity': 0.22 }, group);
-  el('circle', { r: 36, fill: '#fffdf4', stroke: hot ? '#ff8da1' : '#ecd7a2', 'stroke-width': 3 }, group);
-  label(group, String(n), 0, 9, 44, ink);
+  const ink = hot ? '#d62a2a' : INK;
+  el('rect', { x: -27, y: -25, width: 54, height: 54, rx: 11, fill: '#000000', 'fill-opacity': 0.22 }, group);
+  el('rect', { x: -27, y: -29, width: 54, height: 54, rx: 11, fill: '#ffffff', stroke: '#d5dce8', 'stroke-width': 2, class: 'face' }, group);
+  label(group, String(n), 0, 7, 33, ink);
   const dots = pips(n);
-  for (let i = 0; i < dots; i++) el('circle', { cx: (i - (dots - 1) / 2) * 8.5, cy: 21, r: 3.3, fill: ink }, group);
+  for (let i = 0; i < dots; i++) el('circle', { cx: (i - (dots - 1) / 2) * 6.6, cy: 15, r: 2.5, fill: ink }, group);
   return group;
 }
 
-const HOUSE = 'M-22 19V-5L0 -25L22 -5V19Z';
-const CASTLE = 'M-33 23V-15H-23V-6H-16V-15H-9V-29H9V-15H16V-6H23V-15H33V23Z';
+/** Houses and forts stand with their base just below the corner they hold. */
+const VILLAGE = { w: 47, h: 58 };
+const FORT = { w: 88, h: 84 };
 
-function village(parent: Element, color: string): void {
-  el('ellipse', { cy: 22, rx: 27, ry: 8, fill: '#000000', 'fill-opacity': 0.22 }, parent);
-  el('path', { d: HOUSE, fill: color, stroke: '#ffffff', 'stroke-width': 7, 'stroke-linejoin': 'round', 'paint-order': 'stroke' }, parent);
-  el('path', { d: 'M-22 -5L0 -25L22 -5Z', fill: tone(color, -0.28) }, parent);
-  el('path', { d: 'M-6 19V4H6V19Z', fill: '#ffffff' }, parent);
+function village(parent: Element, color: number): void {
+  image(parent, PIECE_IMG[color]!.village, -VILLAGE.w / 2, -VILLAGE.h * 0.86, VILLAGE.w, VILLAGE.h);
 }
 
-function fort(parent: Element, color: string): void {
-  el('ellipse', { cy: 26, rx: 39, ry: 10, fill: '#000000', 'fill-opacity': 0.22 }, parent);
-  el('path', { d: CASTLE, fill: color, stroke: '#ffffff', 'stroke-width': 7, 'stroke-linejoin': 'round', 'paint-order': 'stroke' }, parent);
-  el('path', { d: 'M-33 -6H-16V1H-33Z M16 -6H33V1H16Z M-9 -15H9V-8H-9Z', fill: tone(color, -0.28) }, parent);
-  el('path', { d: 'M-8 23V10a8 8 0 0 1 16 0V23Z', fill: '#ffffff' }, parent);
+function fort(parent: Element, color: number): void {
+  image(parent, PIECE_IMG[color]!.fort, -FORT.w / 2, -FORT.h * 0.86, FORT.w, FORT.h);
 }
 
 function ends(board: Board, edge: number, trim: number): [Point, Point] {
@@ -95,31 +88,27 @@ function line(parent: Element, [a, b]: [Point, Point], attrs: Attrs): void {
   el('line', { x1: a.x, y1: a.y, x2: b.x, y2: b.y, 'stroke-linecap': 'round', ...attrs }, parent);
 }
 
-/**
- * A road is a solid beam: a shadow, a dark edging, the coloured body and a line of light.
- * Each goes on its own layer, so that roads which meet run into one another.
- */
-const ROAD_TRIM = 0.1;
+/** A road is a painted plank along its edge, with a soft shadow on the sand. */
+const ROAD_TRIM = 0.07;
 function roadShade(parent: Element, board: Board, edge: number): void {
-  line(parent, ends(board, edge, ROAD_TRIM), { stroke: '#2a1400', 'stroke-opacity': 0.28, 'stroke-width': 28, transform: 'translate(0 6)' });
+  line(parent, ends(board, edge, 0.1), { stroke: '#2a1400', 'stroke-opacity': 0.25, 'stroke-width': 17, transform: 'translate(1 5)' });
 }
-function roadBed(parent: Element, board: Board, edge: number, color: string): void {
-  line(parent, ends(board, edge, ROAD_TRIM), { stroke: tone(color, -0.58), 'stroke-width': 28 });
-}
-function roadTop(parent: Element, board: Board, edge: number, color: string): void {
-  line(parent, ends(board, edge, ROAD_TRIM), { stroke: color, 'stroke-width': 18 });
-  line(parent, ends(board, edge, 0.2), { stroke: tone(color, 0.5), 'stroke-width': 5, transform: 'translate(0 -3.5)' });
+function road(parent: Element, board: Board, edge: number, color: number): void {
+  const [a, b] = ends(board, edge, 0);
+  const length = Math.hypot(b.x - a.x, b.y - a.y) * (1 - 2 * ROAD_TRIM);
+  let angle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+  if (angle > 90) angle -= 180;
+  if (angle < -90) angle += 180;
+  const thick = length * 0.255;
+  image(parent, PIECE_IMG[color]!.road, -length / 2, -thick / 2, length, thick, { transform: `translate(${(a.x + b.x) / 2} ${(a.y + b.y) / 2}) rotate(${angle.toFixed(1)})` });
 }
 
 function bandit(parent: Element): void {
-  el('ellipse', { cy: 28, rx: 27, ry: 8, fill: '#000000', 'fill-opacity': 0.28 }, parent);
-  el('path', { d: 'M-22 28C-22 2 -12 -9 0 -9S22 2 22 28Z', fill: '#2c1b45', stroke: '#ffffff', 'stroke-width': 6, 'paint-order': 'stroke' }, parent);
-  el('circle', { cy: -20, r: 15, fill: '#2c1b45', stroke: '#ffffff', 'stroke-width': 6, 'paint-order': 'stroke' }, parent);
-  el('path', { d: 'M-14 -24C-9 -40 9 -40 14 -24Z M-15 -22H15V-15H-15Z', fill: '#e3224a' }, parent);
-  el('path', { d: 'M-8 -19h5 M3 -19h5', stroke: '#ffffff', 'stroke-width': 4, 'stroke-linecap': 'round' }, parent);
+  el('ellipse', { cy: 28, rx: 20, ry: 6, fill: '#000000', 'fill-opacity': 0.3 }, parent);
+  image(parent, BANDIT_IMG, -21, 30 - 69, 42, 69);
 }
 
-/** Where a harbour's badge floats, off the coast beside its edge. */
+/** Where a harbour's ship floats, off the coast beside its edge. */
 function mooring(board: Board, harbor: Harbor): Point {
   const edge = board.edges[harbor.edge]!;
   const home = board.hexes[edge.hexes[0]!]!;
@@ -134,7 +123,7 @@ export class FlatBoard implements BoardView {
   readonly turns = false;
   private svg: SVGSVGElement;
   private world: SVGGElement;
-  private layers!: Record<'sea' | 'ports' | 'tiles' | 'shades' | 'beds' | 'roads' | 'buildings' | 'thief' | 'marks' | 'hints' | 'fx', SVGGElement>;
+  private layers!: Record<'sea' | 'ports' | 'tiles' | 'shades' | 'roads' | 'buildings' | 'thief' | 'marks' | 'hints' | 'fx', SVGGElement>;
   private board: Board | null = null;
   private signature = '';
   private tiles: SVGGElement[] = [];
@@ -177,7 +166,7 @@ export class FlatBoard implements BoardView {
   private reset(): void {
     this.world.textContent = '';
     const layer = () => el('g', {}, this.world);
-    this.layers = { sea: layer(), ports: layer(), tiles: layer(), shades: layer(), beds: layer(), roads: layer(), buildings: layer(), thief: layer(), marks: layer(), hints: layer(), fx: layer() };
+    this.layers = { sea: layer(), ports: layer(), tiles: layer(), shades: layer(), roads: layer(), buildings: layer(), thief: layer(), marks: layer(), hints: layer(), fx: layer() };
     this.layers.marks.setAttribute('class', 'marks');
     this.pieces.clear();
     this.tiles = [];
@@ -186,7 +175,7 @@ export class FlatBoard implements BoardView {
     this.hovered = this.selected = -1;
     this.ghost = null;
     this.ghostFor = '';
-    this.thiefRing = el('circle', { r: 43, fill: 'none', stroke: '#e3224a', 'stroke-width': 6, class: 'thief-ring' }, this.layers.thief);
+    this.thiefRing = el('circle', { r: 40, fill: 'none', stroke: '#1c2b45', 'stroke-width': 5, 'stroke-dasharray': '10 7', class: 'thief-ring' }, this.layers.thief);
     this.thief = el('g', { class: 'thief' }, this.layers.thief);
     bandit(this.thief);
     this.thiefRing.style.display = this.thief.style.display = 'none';
@@ -208,8 +197,8 @@ export class FlatBoard implements BoardView {
   }
 
   private drawSea(board: Board): void {
-    // Shallows, surf and sand: each band is one flat shape however many tiles overlap.
-    for (const [radius, fill, opacity] of [[152, '#8ff4ec', 0.45], [132, '#ffffff', 0.55], [115, '#ffe49a', 1]] as const) {
+    // Shallows, surf and a sandy shore: each band is one flat shape however many tiles overlap.
+    for (const [radius, fill, opacity] of [[150, '#7fdcf6', 0.4], [128, '#ffffff', 0.35], [112, '#f3dca2', 1], [104, '#e7c784', 1]] as const) {
       const band = el('g', { opacity }, this.layers.sea);
       for (const h of board.hexes) el('polygon', { points: hexagon(radius), fill, transform: `translate(${h.x * U} ${h.z * U})` }, band);
     }
@@ -217,12 +206,9 @@ export class FlatBoard implements BoardView {
 
   private drawTile(hex: Hex): SVGGElement {
     const group = el('g', { class: 'tile', transform: `translate(${hex.x * U} ${hex.z * U})` }, this.layers.tiles);
-    const color = TERRAIN_COLOR[hex.terrain];
-    el('polygon', { points: hexagon(95), fill: tone(color, -0.26) }, group);
-    el('polygon', { points: hexagon(92.5, -3.5), fill: color }, group);
-    const art = el('g', hex.number === null ? { transform: 'translate(0 -2) scale(1.2)' } : { transform: 'translate(0 -44) scale(.9)' }, group);
-    draw(art, TILE_ART[hex.terrain]);
-    el('polygon', { points: hexagon(92.5, -3.5), fill: '#ffffff', class: 'flash' }, group);
+    el('polygon', { points: hexagon(95, 6), fill: '#4a3510', 'fill-opacity': 0.3 }, group);
+    image(group, TILE_IMG[hex.terrain], -TILE_W / 2, -TILE_H / 2, TILE_W, TILE_H);
+    el('polygon', { points: hexagon(84), fill: '#ffffff', class: 'flash' }, group);
     if (hex.number !== null) token(group, hex.number);
     return group;
   }
@@ -230,23 +216,16 @@ export class FlatBoard implements BoardView {
   private drawPorts(board: Board): void {
     for (const harbor of board.harbors) {
       const at = mooring(board, harbor);
-      const color = harbor.kind === 'any' ? '#ff9500' : RESOURCE_INFO[harbor.kind].color;
+      const hull = { x: at.x, y: at.y + SHIP_H * 0.3 };
       for (const corner of ends(board, harbor.edge, 0)) {
-        // A boardwalk: pale planks with a gap between each.
-        line(this.layers.ports, [corner, at], { stroke: '#7a4a1e', 'stroke-width': 11 });
-        line(this.layers.ports, [corner, at], { stroke: '#efbf7e', 'stroke-width': 7 });
-        line(this.layers.ports, [corner, at], { stroke: '#9a6430', 'stroke-width': 7, 'stroke-dasharray': '1.5 9', 'stroke-linecap': 'butt' });
+        // A jetty of pale planks from the shore to the ship.
+        const tip = { x: corner.x + (hull.x - corner.x) * 0.78, y: corner.y + (hull.y - corner.y) * 0.78 };
+        line(this.layers.ports, [corner, tip], { stroke: '#8a5a2b', 'stroke-width': 12 });
+        line(this.layers.ports, [corner, tip], { stroke: '#f2cf94', 'stroke-width': 8 });
+        line(this.layers.ports, [corner, tip], { stroke: '#b98447', 'stroke-width': 8, 'stroke-dasharray': '1.5 8', 'stroke-linecap': 'butt' });
       }
-      const badge = el('g', { transform: `translate(${at.x} ${at.y})` }, this.layers.ports);
-      el('circle', { r: PORT_R, fill: '#ffffff', stroke: color, 'stroke-width': 6 }, badge);
-      if (harbor.kind === 'any') {
-        label(badge, '?', 0, -4, 27, color);
-        label(badge, '3:1', 0, 21, 22, '#12305c');
-      } else {
-        draw(badge, { shapes: [{ d: 'M-18 -9a18 18 0 1 0 36 0a18 18 0 1 0 -36 0Z', fill: color }] });
-        draw(badge, { shapes: ICONS[harbor.kind], transform: 'translate(-16 -26) scale(.5)' });
-        label(badge, '2:1', 0, 26, 20, '#12305c');
-      }
+      const label = harbor.kind === 'any' ? 'Harbour: trade any 3 for 1' : `Harbour: trade 2 ${harbor.kind} for 1`;
+      image(this.layers.ports, SHIP_IMG[harbor.kind], at.x - SHIP_W / 2, at.y - SHIP_H / 2, SHIP_W, SHIP_H, { 'aria-label': label });
     }
   }
 
@@ -264,7 +243,7 @@ export class FlatBoard implements BoardView {
     for (const h of board.hexes) take(h.x * U, h.z * U, 102, 118);
     for (const harbor of board.harbors) {
       const at = mooring(board, harbor);
-      take(at.x, at.y, PORT_R + 6, PORT_R + 6);
+      take(at.x, at.y, SHIP_W / 2 + 4, SHIP_H / 2 + 4);
     }
     this.bounds = { x: left, y: top, w: right - left, h: bottom - top };
   }
@@ -273,13 +252,13 @@ export class FlatBoard implements BoardView {
     this.setBoard(view.board);
     const board = view.board;
     view.roads.forEach((owner, id) => {
-      const color = owner === null ? '' : PLAYER_COLORS[view.players[owner]!.color]!.hex;
-      this.put(`s${id}`, color, this.layers.shades, null, animate, (g) => roadShade(g, board, id));
-      this.put(`b${id}`, color, this.layers.beds, null, animate, (g) => roadBed(g, board, id, color));
-      this.put(`e${id}`, color, this.layers.roads, null, animate, (g) => roadTop(g, board, id, color));
+      const color = owner === null ? -1 : view.players[owner]!.color;
+      const key = color < 0 ? '' : String(color);
+      this.put(`s${id}`, key, this.layers.shades, null, animate, (g) => roadShade(g, board, id));
+      this.put(`e${id}`, key, this.layers.roads, null, animate, (g) => road(g, board, id, color));
     });
     view.buildings.forEach((b, id) => {
-      const color = b ? PLAYER_COLORS[view.players[b.owner]!.color]!.hex : '';
+      const color = b ? view.players[b.owner]!.color : -1;
       const v = board.vertices[id]!;
       this.put(`v${id}`, b ? color + b.type : '', this.layers.buildings, { x: v.x * U, y: v.z * U }, animate, (g) => (b!.type === 'fort' ? fort(g, color) : village(g, color)));
     });
@@ -311,7 +290,7 @@ export class FlatBoard implements BoardView {
     const number = to.number !== null;
     this.thief.style.display = '';
     this.thief.style.transition = animate && known ? '' : 'none';
-    this.thief.style.transform = `translate(${to.x * U - (number ? 48 : 46)}px, ${to.z * U + (number ? 14 : 8)}px)`;
+    this.thief.style.transform = `translate(${to.x * U + (number ? 44 : 0)}px, ${to.z * U + (number ? -8 : -4)}px)`;
     this.thiefRing.style.display = number ? '' : 'none';
     this.thiefRing.setAttribute('cx', String(to.x * U));
     this.thiefRing.setAttribute('cy', String(to.z * U + 24));
@@ -358,22 +337,37 @@ export class FlatBoard implements BoardView {
     this.showGhost(null);
     this.layers.marks.textContent = '';
     if (!this.board) return;
-    const tint = PLAYER_COLORS[color]!.hex;
     for (const target of targets) {
       const at = this.anchor(target);
       if (target.kind === 'vertex') {
-        el('circle', { cx: at.x, cy: at.y, r: 10.5, fill: '#ffffff', 'fill-opacity': 0.92, stroke: tint, 'stroke-width': 4.5, class: 'mark' }, this.layers.marks);
+        // A white spot with a gold heart: a corner where a house can go.
+        const group = el('g', { class: 'mark' }, this.layers.marks);
+        el('circle', { cx: at.x, cy: at.y, r: 22, fill: '#ffffff', 'fill-opacity': 0.45 }, group);
+        el('circle', { cx: at.x, cy: at.y, r: 13, fill: '#ffffff', stroke: INK, 'stroke-width': 3.5 }, group);
+        el('circle', { cx: at.x, cy: at.y, r: 5.5, fill: '#ffc531' }, group);
       } else if (target.kind === 'upgrade') {
-        el('circle', { cx: at.x, cy: at.y, r: 43, fill: 'none', stroke: '#fff04a', 'stroke-width': 9, 'stroke-dasharray': '16 9', class: 'mark' }, this.layers.marks);
+        // A gold ring with a plus: a house that can become a fort.
+        const group = el('g', { class: 'mark' }, this.layers.marks);
+        el('circle', { cx: at.x, cy: at.y - 18, r: 40, fill: 'none', stroke: '#ffd451', 'stroke-opacity': 0.55, 'stroke-width': 16 }, group);
+        el('circle', { cx: at.x, cy: at.y - 18, r: 34, fill: 'none', stroke: INK, 'stroke-width': 7 }, group);
+        el('circle', { cx: at.x, cy: at.y - 18, r: 34, fill: 'none', stroke: '#ffffff', 'stroke-width': 3.5 }, group);
+        el('circle', { cx: at.x + 25, cy: at.y - 43, r: 12, fill: '#ffc531', stroke: INK, 'stroke-width': 2.5 }, group);
+        el('path', { d: `M${at.x + 19} ${at.y - 43}h12M${at.x + 25} ${at.y - 49}v12`, stroke: INK, 'stroke-width': 3.2, 'stroke-linecap': 'round' }, group);
       } else if (target.kind === 'edge') {
+        // A white bar along an edge where a road can go.
         const group = el('g', { class: 'mark' }, this.layers.marks);
         const span = ends(this.board, target.id, 0.2);
-        line(group, span, { stroke: '#ffffff', 'stroke-width': 21 });
-        line(group, span, { stroke: tint, 'stroke-width': 11, 'stroke-dasharray': '10 13' });
+        line(group, span, { stroke: '#ffffff', 'stroke-opacity': 0.45, 'stroke-width': 30 });
+        line(group, span, { stroke: INK, 'stroke-width': 17 });
+        line(group, span, { stroke: '#ffffff', 'stroke-width': 11 });
+        el('circle', { cx: (span[0].x + span[1].x) / 2, cy: (span[0].y + span[1].y) / 2, r: 3.6, fill: '#ffc531' }, group);
       } else {
-        // A target ring round the number leaves the rest of the island readable.
-        const down = this.board.hexes[target.id]!.number === null ? 0 : 24;
-        el('circle', { cx: at.x, cy: at.y + down, r: 47, fill: '#ff2f55', 'fill-opacity': 0.08, stroke: '#ffffff', 'stroke-width': 7, 'stroke-dasharray': '14 10.6', class: 'tile-mark' }, this.layers.marks);
+        // A glowing gold rim marks a tile the bandit can move to.
+        const h = this.board.hexes[target.id]!;
+        const group = el('g', { class: 'tile-mark', transform: `translate(${h.x * U} ${h.z * U})` }, this.layers.marks);
+        el('polygon', { points: hexagon(92), fill: 'none', stroke: '#ffd451', 'stroke-opacity': 0.5, 'stroke-width': 18 }, group);
+        el('polygon', { points: hexagon(90), fill: 'none', stroke: '#ffc531', 'stroke-width': 7 }, group);
+        el('polygon', { points: hexagon(85), fill: 'none', stroke: '#fff6c8', 'stroke-width': 2.5 }, group);
       }
     }
   }
@@ -390,19 +384,17 @@ export class FlatBoard implements BoardView {
     this.ghost?.remove();
     this.ghost = null;
     if (!target || !this.board) return;
-    const tint = PLAYER_COLORS[this.color]!.hex;
     const at = this.anchor(target);
     const ghost = el('g', { class: 'ghost' }, this.layers.hints);
     if (target.kind === 'edge') {
-      line(ghost, ends(this.board, target.id, ROAD_TRIM), { stroke: '#fff04a', 'stroke-width': 46, class: 'halo-line' });
-      roadBed(ghost, this.board, target.id, tint);
-      roadTop(ghost, this.board, target.id, tint);
-    }
-    else if (target.kind === 'hex') el('polygon', { points: hexagon(88, -2), transform: `translate(${this.board.hexes[target.id]!.x * U} ${this.board.hexes[target.id]!.z * U})`, fill: '#ff2f55', 'fill-opacity': 0.3, stroke: '#ffffff', 'stroke-width': 10 }, ghost);
-    else {
-      el('circle', { cx: at.x, cy: at.y, r: 48, fill: '#ffffff', 'fill-opacity': 0.4, stroke: '#ffffff', 'stroke-width': 6, class: 'halo' }, ghost);
-      const piece = el('g', { transform: `translate(${at.x} ${at.y})` }, ghost);
-      (target.kind === 'upgrade' ? fort : village)(piece, tint);
+      line(ghost, ends(this.board, target.id, ROAD_TRIM), { stroke: '#ffd451', 'stroke-width': 40, class: 'halo-line' });
+      road(el('g', { opacity: 0.85 }, ghost), this.board, target.id, this.color);
+    } else if (target.kind === 'hex') {
+      el('polygon', { points: hexagon(88, -2), transform: `translate(${this.board.hexes[target.id]!.x * U} ${this.board.hexes[target.id]!.z * U})`, fill: '#ffc531', 'fill-opacity': 0.25, stroke: '#ffffff', 'stroke-width': 8 }, ghost);
+    } else {
+      el('circle', { cx: at.x, cy: at.y - 14, r: 44, fill: '#ffd451', 'fill-opacity': 0.45, class: 'halo' }, ghost);
+      const piece = el('g', { transform: `translate(${at.x} ${at.y})`, opacity: 0.88 }, ghost);
+      (target.kind === 'upgrade' ? fort : village)(piece, this.color);
     }
     this.ghost = ghost;
   }

@@ -177,7 +177,7 @@ input.code { text-align: center; font-size: 20px; }
 .standing .down { background: #ffdfe6; color: #b3102f; }
 
 /* ---- The flat board --------------------------------------------------------- */
-.flatboard { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; background: radial-gradient(ellipse at 50% 46%, #56d0fb 0%, #1ea4f2 44%, #0a7ee0 100%); }
+.flatboard { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; background: radial-gradient(ellipse at 50% 46%, #3f9de9 0%, #1e74cd 52%, #165fae 100%); }
 .flatboard[data-sky='dusk'] { background: radial-gradient(ellipse at 50% 46%, #d27bd4, #7d45ba 55%, #432596 100%); }
 .flatboard[data-sky='storm'] { background: radial-gradient(ellipse at 50% 46%, #2c677a, #173d55 55%, #0b1b2a 100%); }
 .flatboard .world { transform-origin: 0 0; transition: transform 0.35s cubic-bezier(0.3, 0.7, 0.3, 1); }
@@ -185,7 +185,7 @@ input.code { text-align: center; font-size: 20px; }
 .flatboard .flash { opacity: 0; pointer-events: none; }
 .flatboard .tile.robbed .flash { fill: #241238; opacity: 0.3; }
 .flatboard .tile.paid .flash { animation: payout 0.6s ease-in-out 3; }
-.flatboard .tile.paid .token circle:nth-of-type(2) { stroke: #ffab00; stroke-width: 9; }
+.flatboard .tile.paid .token .face { stroke: #ffab00; stroke-width: 7; }
 @keyframes payout { 50% { opacity: 0.6; } }
 .flatboard .mark, .flatboard .halo { transform-box: fill-box; transform-origin: center; animation: breathe 1.2s ease-in-out infinite; }
 .flatboard g.mark { animation-name: blink; }
@@ -597,4 +597,94 @@ th { color: var(--muted); font-weight: 800; font-size: 12px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .flatboard .confetti { display: none; }
+}
+
+/* ---- Game screen skin: glossy navy panels over the sea, painted cards and dice ---- */
+.hud { --navy-top: #2c5a9c; --navy-bottom: #1d3f74; --navy-edge: #0e2a52; --navy-text: #a9c0e4; }
+.hud .player, .hud .dock, .hud .bank, .hud .round-btn, .hud .topbar nav {
+  background: linear-gradient(180deg, var(--navy-top), var(--navy-bottom));
+  border: 0;
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.25), 0 4px 0 var(--navy-edge), 0 10px 22px rgba(3, 30, 80, 0.3);
+  color: #fff;
+}
+.hud .topbar nav .icon-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.14); }
+
+/* Player cards: a strip in the player's colour, then their counts on navy. */
+.hud .player { border-left: 7px solid var(--p); }
+.hud .player.active { background: linear-gradient(180deg, var(--navy-top), var(--navy-bottom)); box-shadow: 0 0 0 3px #ffc531, 0 4px 0 var(--navy-edge), 0 12px 26px rgba(3, 30, 80, 0.4); }
+.hud .who b, .hud .glory b { color: #fff; }
+.hud .who small, .hud .glory small { color: var(--navy-text); }
+.hud .who small.news { color: #ffd451; }
+.hud .tallies { color: #fff; }
+.hud .tallies .warn { color: #ff8a9b; }
+.hud .tallies .award { background: #ffc531; color: var(--ink); }
+.hud .mini-card { width: 11px; height: 16px; border-radius: 2px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45); }
+.road-mark { display: inline-block; width: 15px; height: 5px; border-radius: 3px; background: var(--p); box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.75); }
+.tally-icon { width: 15px; height: 15px; }
+
+/* Bank, buttons and the status line. */
+.hud .round-btn img { width: 30px; height: 30px; }
+.hud .stock { border-radius: 4px; overflow: visible; }
+.hud .stock img { object-fit: contain; }
+.hud .stock b { left: 50%; right: auto; bottom: -5px; transform: translateX(-50%); min-width: 17px; padding: 0 3px; border-radius: 8px; background: #0e2a52; box-shadow: 0 0 0 1.5px #fff; font-size: 10.5px; line-height: 14px; }
+.hud .prompt p { background: rgba(20, 34, 60, 0.9); border: 0; color: #fff; box-shadow: 0 4px 0 rgba(0, 0, 0, 0.25); }
+.hud .prompt p i { box-shadow: 0 0 0 2px #fff; }
+.hud .countdown { color: #ffd451; }
+
+/* The hand: painted cards, a pile for each kind that shows up to three cards. */
+.hud .res, .hud .special { width: 56px; height: 84px; border: 0; border-radius: 8px; background: transparent; box-shadow: none; isolation: isolate; }
+.hud .res img, .hud .special img { z-index: 2; object-fit: contain; border-radius: 8px; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35)); }
+.hud .res b, .hud .special b { z-index: 3; }
+.hud .res small, .hud .special span { display: none; }
+.hud .res.many, .hud .special.many { margin-right: 6px; box-shadow: none; }
+.hud .res.lots, .hud .special.lots { margin-right: 11px; }
+.hud .res.many::before, .hud .res.lots::after, .hud .special.many::before, .hud .special.lots::after { content: ''; position: absolute; inset: 0; background: var(--art) center / contain no-repeat; border-radius: 8px; filter: brightness(0.82) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.3)); transform-origin: 50% 100%; }
+.hud .res.many::before, .hud .special.many::before { z-index: 1; transform: translate(5px, -2px) rotate(4deg); }
+.hud .res.lots::after, .hud .special.lots::after { z-index: 0; transform: translate(10px, -4px) rotate(8deg); filter: brightness(0.7) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.3)); }
+.hud .res.none { transform: none; opacity: 0.32; filter: grayscale(0.6); }
+.hud .res.none img { opacity: 1; }
+.hud .res.none b { background: #0e2a52; color: #fff; border-color: #fff; }
+.hud .special.ready img { animation: glow-card 1.4s ease-in-out infinite; }
+@keyframes glow-card { 50% { filter: drop-shadow(0 0 6px #ffd21f) drop-shadow(0 0 2px #ffb800); } }
+.hud .hand.watching, .hud .nocards { color: var(--navy-text); }
+
+/* Buy a card and trade: the two dock buttons left once building moved onto the board. */
+.hud .actions { grid-template-columns: repeat(2, minmax(0, 92px)); }
+.hud .action { justify-content: center; }
+.hud .action.cards { --a1: #a77cf5; --a2: #7b4fe0; --a3: #5631a8; }
+.hud .action.trade { --a1: #5d9bff; --a2: #2f6fe0; --a3: #1d4fa8; }
+.hud .action.off { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.16); box-shadow: 0 3px 0 rgba(0, 0, 0, 0.2); color: var(--navy-text); }
+.hud .action-art { height: 30px; width: auto; max-width: 34px; object-fit: contain; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.3)); }
+.hud .action.off .action-art { opacity: 0.55; filter: grayscale(0.5); }
+
+/* The turn button while it cannot be pressed reads quietly on navy. */
+.hud .turnbox .btn:disabled { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.16); color: var(--navy-text); opacity: 1; }
+
+/* Dice: painted cubes that tumble in on each roll. */
+.die { display: block; width: 40px; height: 40px; object-fit: contain; perspective: none; }
+.die.red { transform: rotate(6deg); }
+.die:not(.red) { transform: rotate(-5deg); }
+.die.rolled { animation: tumble 0.75s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+@keyframes tumble { from { opacity: 0; transform: translateY(-36px) rotate(-200deg) scale(0.6); } }
+.hud .dice > b { color: #fff; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.3); }
+.hud .dice > b.seven { color: #ff8a9b; }
+
+@media (max-width: 860px) and (min-height: 521px), (max-width: 599px), (max-height: 520px) and (min-width: 600px) {
+  .hud .player { border-left: 0; background: linear-gradient(180deg, var(--p) 0, var(--p) 27px, var(--navy-top) 27px, var(--navy-bottom)); padding-top: 2px; }
+  .hud .player.active { background: linear-gradient(180deg, var(--p) 0, var(--p) 27px, var(--navy-top) 27px, var(--navy-bottom)); box-shadow: 0 0 0 2.5px #ffc531, 0 4px 0 var(--navy-edge); }
+  .hud .glory { background: color-mix(in srgb, var(--p) 70%, #000); box-shadow: 0 0 0 2px #fff; }
+  .hud .who b { font-size: 12.5px; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.3); }
+  .hud .tallies { margin-top: 3px; background: rgba(6, 22, 48, 0.35); color: #fff; }
+  .hud .tallies svg { opacity: 0.9; }
+  .hud .stock { width: 24px; height: 36px; }
+  .hud .res, .hud .special { width: auto; height: 60px; }
+  .hud .res { flex: 0 1 40px; }
+  .hud .hand .special { flex: 0 1 40px; width: 40px; height: 60px; }
+  .hud .res.none { display: none; }
+  .hud .actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hud .action-art { height: 24px; }
+  .hud .dice { background: transparent; box-shadow: none; }
+  .hud .die { transform: none; margin: 0; width: 40px; height: 40px; }
+  .hud .die.red { transform: rotate(6deg); }
+  .hud .die:not(.red) { transform: rotate(-5deg); }
 }
