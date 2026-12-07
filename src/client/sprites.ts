@@ -58,6 +58,7 @@ import ui_close from './assets/ui-close.webp';
 import ui_crown from './assets/ui-crown.webp';
 import ui_dice from './assets/ui-dice.webp';
 import ui_door from './assets/ui-door.webp';
+import ui_friends from './assets/ui-friends.webp';
 import ui_gear from './assets/ui-gear.webp';
 import ui_hammer from './assets/ui-hammer.webp';
 import ui_hourglass from './assets/ui-hourglass.webp';
@@ -104,6 +105,7 @@ export const UI_ICON = {
   crown: ui_crown,
   dice: ui_dice,
   door: ui_door,
+  friends: ui_friends,
   gear: ui_gear,
   hammer: ui_hammer,
   hourglass: ui_hourglass,

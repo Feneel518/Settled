@@ -14,11 +14,13 @@ import { LocalSession, OnlineSession, type Session } from '../session.ts';
 import { signed } from './social.tsx';
 import { CARD_INFO, RESOURCE_INFO } from '../theme.ts';
 import { Icon, Modal, Segmented } from './common.tsx';
-import { CardDialog, CostLine, DiscardDialog, IncomingOffer, MyOffer, TradeDialog, VictimDialog, Victory } from './dialogs.tsx';
+import { CardDialog, CostLine, DiscardDialog, IncomingOffer, MyOffer, VictimDialog, Victory } from './dialogs.tsx';
+import { TradeBar } from './tradebar.tsx';
+import { emptyBag } from '../../engine/bag.ts';
 import { matches, SIDEWAYS, UPRIGHT } from './layout.ts';
 import { Bank, describe, Dice, Feed, PlayerCard, seatStyle, type FeedEntry } from './parts.tsx';
 
-type Dialog = { d: 'trade' } | { d: 'victim'; hex: number } | { d: 'card'; kind: CardKind } | null;
+type Dialog = { d: 'victim'; hex: number } | { d: 'card'; kind: CardKind } | null;
 
 interface Props {
   session: Session;
@@ -154,6 +156,9 @@ export function GameScreen(props: Props) {
   const [feed, setFeed] = useState<FeedEntry[]>([]);
   const [feedOpen, setFeedOpen] = useState(() => window.innerWidth > 1080);
   const [pending, setPending] = useState<Target | null>(null);
+  const [trading, setTrading] = useState(false);
+  const [give, setGive] = useState<Bag>(emptyBag());
+  const [want, setWant] = useState<Bag>(emptyBag());
   const [dialog, setDialog] = useState<Dialog>(null);
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
   const [spin, setSpin] = useState(0);
@@ -233,11 +238,17 @@ export function GameScreen(props: Props) {
   const me = view?.you ?? null;
   const mine = !!view && me !== null && view.current === me && view.phase !== 'ended';
   const act = (a: Action) => session.act(a);
+  const closeTrade = () => {
+    setTrading(false);
+    setGive(emptyBag());
+    setWant(emptyBag());
+  };
 
   useEffect(() => {
     setPending(null);
     setDialog(null);
     setReveal(null);
+    closeTrade();
   }, [view?.current, view?.phase, me]);
 
   // A spot chosen on one board is not carried over to the other.
@@ -421,16 +432,28 @@ export function GameScreen(props: Props) {
 
       {view.trade && mine && <MyOffer view={view} act={act} local={local} actFor={local ? (s, a) => (session as LocalSession).actFor(s, a) : undefined} />}
 
-      <footer class="dock panel">
+      {trading && mine && hand && <TradeBar view={view} give={give} want={want} setGive={setGive} setWant={setWant} act={act} onClose={closeTrade} />}
+      <footer class={`dock panel${trading ? ' trading' : ''}`}>
         {hand && p ? (
           <div class="hand" aria-label="Your cards">
-            {RESOURCES.map((r) => (
-              <div class={`res${hand[r] ? '' : ' none'}${hand[r] > 1 ? ' many' : ''}${hand[r] > 2 ? ' lots' : ''}`} data-res={r} style={{ '--res': RESOURCE_INFO[r].color, '--art': `url("${RESOURCE_ART[r]}")` } as JSX.CSSProperties} title={`${RESOURCE_INFO[r].label}: ${hand[r]}`}>
-                <img src={RESOURCE_ART[r]} alt="" />
-                <b key={hand[r]}>{hand[r]}</b>
-                <small>{RESOURCE_INFO[r].label}</small>
-              </div>
-            ))}
+            {RESOURCES.filter((r) => hand[r] > 0).map((r) => {
+              const left = hand[r] - (trading ? give[r] : 0);
+              const cls = `res${left ? '' : ' none'}${left > 1 ? ' many' : ''}${left > 2 ? ' lots' : ''}`;
+              const style = { '--res': RESOURCE_INFO[r].color, '--art': `url("${RESOURCE_ART[r]}")` } as JSX.CSSProperties;
+              const face = (
+                <>
+                  <img src={RESOURCE_ART[r]} alt="" />
+                  <b key={left}>{left}</b>
+                  <small>{RESOURCE_INFO[r].label}</small>
+                </>
+              );
+              // While trading, a tap moves one card into what you give.
+              return trading ? (
+                <button type="button" class={cls} data-res={r} style={style} disabled={!left || want[r] > 0} onClick={() => setGive({ ...give, [r]: give[r] + 1 })} aria-label={`Give one ${RESOURCE_INFO[r].label}, ${left} left`}>{face}</button>
+              ) : (
+                <div class={cls} data-res={r} style={style} title={`${RESOURCE_INFO[r].label}: ${hand[r]}`}>{face}</div>
+              );
+            })}
             {!total(hand) && !p.cards!.length && <span class="nocards">No cards yet</span>}
             <div class="specials">
               {CARD_KINDS.map((kind) => {
@@ -455,7 +478,7 @@ export function GameScreen(props: Props) {
             <span>Buy card<em>{view.deckCount}</em></span>
             <CostLine cost={COSTS.card} />
           </button>
-          <button class={`action trade${noTrade ? ' off' : ''}`} aria-disabled={!!noTrade} onClick={() => (noTrade ? refuse(noTrade) : setDialog({ d: 'trade' }))} title={noTrade || 'Trade with rivals or the bank'}>
+          <button class={`action trade${noTrade ? ' off' : ''}`} aria-disabled={!!noTrade} onClick={() => (noTrade ? refuse(noTrade) : trading ? closeTrade() : setTrading(true))} title={noTrade || 'Trade with rivals or the bank'}>
             <img src={UI_ICON.trade} alt="" class="action-art" />
             <span>Trade</span>
             <span class="cost hint">rivals · bank</span>
@@ -497,7 +520,6 @@ export function GameScreen(props: Props) {
         </Modal>
       )}
 
-      {dialog?.d === 'trade' && mine && <TradeDialog view={view} act={act} onClose={() => setDialog(null)} />}
       {dialog?.d === 'victim' && mine && (
         <VictimDialog view={view} victims={victimsAt(view, me!, dialog.hex)} onClose={() => setDialog(null)} pick={(seat) => { act({ type: 'moveBandit', hex: dialog.hex, victim: seat }); setDialog(null); }} />
       )}
