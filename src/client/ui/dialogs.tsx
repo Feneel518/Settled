@@ -3,82 +3,14 @@ import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { bag, covers, emptyBag, total } from '../../engine/bag.ts';
 import { pips } from '../../engine/board.ts';
-import { canPlayCard, harborRate, playableCount } from '../../engine/queries.ts';
+import { canPlayCard, playableCount } from '../../engine/queries.ts';
 import { RESOURCES, type Action, type Bag, type CardKind, type GameView, type Resource, type Terms } from '../../engine/types.ts';
 import { CARD_ART, RESOURCE_ART } from '../art.ts';
 import { CARD_INFO, RESOURCE_INFO } from '../theme.ts';
-import { BagChips, BagPicker, Chip, Icon, Modal, Segmented } from './common.tsx';
+import { BagChips, BagPicker, Chip, Icon, Modal } from './common.tsx';
 import { Name, seatStyle } from './parts.tsx';
 
 type Act = (a: Action) => void;
-
-export function TradeDialog({ view, act, onClose }: { view: GameView; act: Act; onClose: () => void }) {
-  const me = view.you!;
-  const hand = view.players[me]!.hand!;
-  const [tab, setTab] = useState<'players' | 'bank'>('players');
-  const [give, setGive] = useState<Bag>(emptyBag());
-  const [want, setWant] = useState<Bag>(emptyBag());
-  const [from, setFrom] = useState<Resource | null>(null);
-  const [to, setTo] = useState<Resource | null>(null);
-  const [count, setCount] = useState(1);
-  const rate = from ? harborRate(view, me, from) : 4;
-  const most = from && to ? Math.max(0, Math.min(Math.floor(hand[from] / rate), view.bank[to])) : 0;
-  const n = Math.min(count, Math.max(1, most));
-  return (
-    <Modal title="Trade" onClose={onClose} wide>
-      <Segmented label="Trade with" value={tab} onChange={setTab} options={[{ value: 'players', label: 'Rivals' }, { value: 'bank', label: 'Bank and harbours' }]} />
-      {tab === 'players' ? (
-        <>
-          <h3>You give</h3>
-          <BagPicker label="You give" value={give} have={hand} max={(r) => (want[r] ? 0 : hand[r])} onChange={setGive} />
-          <h3>You get</h3>
-          <BagPicker label="You get" value={want} max={(r) => (give[r] ? 0 : 9)} onChange={setWant} />
-          <footer>
-            <button class="btn primary" disabled={!total(give) || !total(want)} onClick={() => { act({ type: 'offerTrade', give, want }); onClose(); }}>Offer to everyone</button>
-          </footer>
-        </>
-      ) : (
-        <>
-          <h3>Pay with</h3>
-          <div class="choices five">
-            {RESOURCES.map((r) => {
-              const need = harborRate(view, me, r);
-              return (
-                <button class={`choice${from === r ? ' on' : ''}`} disabled={hand[r] < need} onClick={() => { setFrom(r); setCount(1); if (to === r) setTo(null); }}>
-                  <img src={RESOURCE_ART[r]} alt={RESOURCE_INFO[r].label} />
-                  <b>{need}:1</b>
-                  <small>you have {hand[r]}</small>
-                </button>
-              );
-            })}
-          </div>
-          <h3>Receive</h3>
-          <div class="choices five">
-            {RESOURCES.map((r) => (
-              <button class={`choice${to === r ? ' on' : ''}`} disabled={r === from || view.bank[r] === 0} onClick={() => { setTo(r); setCount(1); }}>
-                <img src={RESOURCE_ART[r]} alt="" />
-                <b>{RESOURCE_INFO[r].label}</b>
-                <small>bank {view.bank[r]}</small>
-              </button>
-            ))}
-          </div>
-          <footer>
-            {most > 1 && (
-              <span class="stepper">
-                <button class="icon-btn" aria-label="Fewer" disabled={n <= 1} onClick={() => setCount(n - 1)}><Icon name="minus" /></button>
-                <b>{n}</b>
-                <button class="icon-btn" aria-label="More" disabled={n >= most} onClick={() => setCount(n + 1)}><Icon name="plus" /></button>
-              </span>
-            )}
-            <button class="btn primary" disabled={!from || !to || most < 1} onClick={() => { act({ type: 'bankTrade', give: from!, get: to!, count: n }); onClose(); }}>
-              {from && to ? `Trade ${rate * n} ${RESOURCE_INFO[from].label.toLowerCase()} for ${n} ${RESOURCE_INFO[to].label.toLowerCase()}` : 'Choose both sides'}
-            </button>
-          </footer>
-        </>
-      )}
-    </Modal>
-  );
-}
 
 function Exchange({ out, back, outLabel = 'You give', backLabel = 'You get' }: { out: Bag; back: Bag; outLabel?: string; backLabel?: string }) {
   return (

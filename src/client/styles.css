@@ -321,8 +321,8 @@ input.code { text-align: center; font-size: 20px; }
 
 .toast { position: fixed; z-index: 50; top: calc(var(--edge-t) + 102px); left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); padding: 8px 18px; border: 3px solid var(--accent); font-weight: 800; text-align: center; animation: drop 0.25s ease-out; }
 @keyframes drop { from { opacity: 0; transform: translate(-50%, -8px); } }
-.flyer { position: fixed; z-index: 40; left: -20px; top: -27px; width: 40px; height: 54px; border-radius: 9px; border: 3px solid #fff; background: var(--res); box-shadow: 0 0 0 2px var(--res), 0 8px 18px rgba(3, 40, 90, 0.4); pointer-events: none; overflow: hidden; }
-.flyer img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.flyer { position: fixed; z-index: 40; left: -20px; top: -30px; width: 40px; height: 60px; pointer-events: none; }
+.flyer img { width: 100%; height: 100%; object-fit: contain; display: block; filter: drop-shadow(0 6px 10px rgba(3, 40, 90, 0.45)); }
 
 /* A freshly bought card, shown off for a moment. */
 .reveal { position: fixed; z-index: 20; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(230px, calc(100% - 64px)); max-height: calc(100% - 24px); overflow: hidden; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 10px 12px; text-align: center; animation: reveal 0.55s cubic-bezier(0.2, 1.5, 0.4, 1); }
@@ -688,3 +688,71 @@ th { color: var(--muted); font-weight: 800; font-size: 12px; }
   .hud .die.red { transform: rotate(6deg); }
   .hud .die:not(.red) { transform: rotate(-5deg); }
 }
+
+/* ---- Build spots: soft white marks that breathe, like chalk on the board ---- */
+.flatboard .mark-line line { stroke-linecap: round; }
+.flatboard .mark-line { animation: soft 1.3s ease-in-out infinite; }
+@keyframes soft { 50% { opacity: 0.7; } }
+.flatboard .mark.spot, .flatboard .mark.ring { animation: breathe 1.3s ease-in-out infinite; }
+
+/* ---- Trading in the dock: bank on top, what you get, what you give, then your hand ---- */
+.tradebar { position: absolute; z-index: 12; left: 0; right: 0; margin-inline: auto; bottom: calc(var(--dock-h, 170px) + 8px); width: min(560px, calc(100% - 16px)); display: grid; grid-template-columns: minmax(0, 1fr) 54px; gap: 6px; padding: 6px; border-radius: 16px; background: linear-gradient(180deg, #2c5a9c, #1d3f74); box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.25), 0 4px 0 #0e2a52, 0 14px 30px rgba(3, 30, 80, 0.35); animation: rise 0.18s ease-out; }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+.trows { display: grid; gap: 5px; min-width: 0; }
+.trow { position: relative; display: flex; align-items: center; gap: 6px; min-height: 64px; padding: 4px 8px; border-radius: 11px; background: #f7faff; overflow: hidden; }
+.trow em { color: #7b8aa3; font-size: 12.5px; font-style: normal; font-weight: 800; }
+.trow small { margin-left: auto; color: #5d6e8a; font-size: 11px; font-weight: 800; text-align: right; }
+.trow .arrow { flex: none; width: 20px; font-size: 16px; text-align: center; }
+.trow.get .arrow { color: #1f9a4b; }
+.trow.give .arrow { color: #e5463b; }
+.trow.bankrow { background: #eaf2fd; }
+.trow-icon { width: 26px; height: 26px; margin-left: auto; opacity: 0.85; }
+.tcard { position: relative; flex: none; width: 38px; height: 56px; padding: 0; border: 0; border-radius: 6px; background: transparent; cursor: pointer; isolation: isolate; transition: transform 0.12s; }
+.tcard:hover:not(:disabled) { transform: translateY(-3px); }
+.tcard:disabled { cursor: default; opacity: 0.35; filter: grayscale(0.5); }
+.tcard img { position: relative; z-index: 2; display: block; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 1.5px 2px rgba(0, 0, 0, 0.3)); }
+.tcard i { position: absolute; z-index: 3; left: 50%; bottom: -1px; transform: translateX(-50%); padding: 0 4px; border-radius: 6px; background: #1c2b45; color: #fff; font-size: 9.5px; font-style: normal; font-weight: 900; line-height: 14px; }
+.tcard b { position: absolute; z-index: 3; top: -3px; right: -5px; min-width: 18px; height: 18px; padding: 0 4px; border: 2px solid #fff; border-radius: 9px; background: #1c2b45; color: #fff; font-size: 10.5px; line-height: 14px; text-align: center; }
+.tcard.many { margin-right: 5px; }
+.tcard.lots { margin-right: 9px; }
+.tcard.many::before, .tcard.lots::after { content: ''; position: absolute; inset: 0; background: var(--art) center / contain no-repeat; transform-origin: 50% 100%; }
+.tcard.many::before { z-index: 1; transform: translate(4px, -2px) rotate(4deg); filter: brightness(0.85); }
+.tcard.lots::after { z-index: 0; transform: translate(8px, -4px) rotate(8deg); filter: brightness(0.72); }
+.tbuttons { display: grid; grid-template-rows: 1fr 1fr 1fr; gap: 5px; }
+.tbtn { display: grid; place-items: center; padding: 0; border: 0; border-radius: 11px; cursor: pointer; box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.35), 0 3px 0 rgba(0, 0, 0, 0.25); transition: transform 0.1s, filter 0.1s; }
+.tbtn img { width: 30px; height: 30px; object-fit: contain; }
+.tbtn.tbank { background: linear-gradient(180deg, #ffd45a, #f0ad12); }
+.tbtn.toffer { background: linear-gradient(180deg, #5d9bff, #2f6fe0); }
+.tbtn.tclose { background: linear-gradient(180deg, #ffffff, #e3ebf7); }
+.tbtn.tclose img { width: 26px; height: 26px; }
+.tbtn:disabled { cursor: default; filter: grayscale(0.85) brightness(1.05); opacity: 0.45; }
+.tbtn:active:not(:disabled) { transform: translateY(2px); }
+.dock.trading .action.trade { box-shadow: 0 0 0 3px #ffc531, 0 3px 0 var(--a3); }
+.hud .hand button.res { padding: 0; cursor: pointer; font: inherit; }
+.hud .hand button.res:hover:not(:disabled) { transform: translateY(-4px); }
+.hud .hand button.res:disabled { cursor: default; }
+.hud .dock.trading .hand .res:not(:disabled) img { animation: offer 1.4s ease-in-out infinite; }
+@keyframes offer { 50% { filter: drop-shadow(0 0 5px #fff) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.3)); } }
+
+/* ---- Calmer spacing: smaller gutters so the board gets the room ---- */
+.hud .dock { gap: 8px 12px; padding: 9px 11px; border-radius: 18px; }
+.hud .hand { gap: 8px; }
+.hud .nocards { font-size: 12.5px; }
+
+@media (max-width: 860px) and (min-height: 521px), (max-width: 599px) {
+  .hud .dock { gap: 6px; padding: 6px; border-radius: 16px; }
+  .hud .hand { min-height: 0; gap: 6px; padding: 4px 4px 0; }
+  .hud .action, .hud .turnbox .btn.big { height: 44px; }
+  .hud .players { gap: 4px; }
+  .tradebar { grid-template-columns: minmax(0, 1fr) 48px; gap: 5px; padding: 5px; }
+  .trow { min-height: 60px; padding: 3px 6px; gap: 5px; }
+  .tcard { width: 36px; height: 54px; }
+  .trow em { font-size: 11.5px; }
+  .tbtn img { width: 26px; height: 26px; }
+}
+
+/* A card still flying in keeps its place in the hand but stays hidden until it lands. */
+.hud .res.arriving { visibility: hidden; }
+.hud .res b { animation: count-pop 0.35s cubic-bezier(0.2, 1.6, 0.4, 1); }
+@keyframes count-pop { from { transform: scale(0.4); } }
+.hud .tallies b { font: inherit; animation: count-pop 0.35s cubic-bezier(0.2, 1.6, 0.4, 1); }

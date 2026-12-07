@@ -9,10 +9,10 @@ import { BANDIT_IMG, PIECE_IMG, SHIP_IMG, TILE_IMG } from '../sprites.ts';
 /** Drawing units per tile radius. */
 const U = 100;
 /** How far a harbour ship floats off the coast, in tile radii past the edge. */
-const PORT_OUT = 0.82;
+const PORT_OUT = 0.56;
 /** A harbour ship's size, in drawing units. */
-const SHIP_W = 64;
-const SHIP_H = 115;
+const SHIP_W = 56;
+const SHIP_H = 100;
 /** A tile picture, rim included, spans this much around the tile's centre. */
 const TILE_W = 177;
 const TILE_H = 204;
@@ -340,34 +340,25 @@ export class FlatBoard implements BoardView {
     for (const target of targets) {
       const at = this.anchor(target);
       if (target.kind === 'vertex') {
-        // A white spot with a gold heart: a corner where a house can go.
-        const group = el('g', { class: 'mark' }, this.layers.marks);
-        el('circle', { cx: at.x, cy: at.y, r: 22, fill: '#ffffff', 'fill-opacity': 0.45 }, group);
-        el('circle', { cx: at.x, cy: at.y, r: 13, fill: '#ffffff', stroke: INK, 'stroke-width': 3.5 }, group);
-        el('circle', { cx: at.x, cy: at.y, r: 5.5, fill: '#ffc531' }, group);
+        // A soft white spot that breathes: a corner where a house can go.
+        const spot = el('g', { class: 'mark spot' }, this.layers.marks);
+        el('circle', { cx: at.x, cy: at.y + 1.5, r: 16, fill: '#13284a', 'fill-opacity': 0.3 }, spot);
+        el('circle', { cx: at.x, cy: at.y, r: 14, fill: '#ffffff', 'fill-opacity': 0.92 }, spot);
       } else if (target.kind === 'upgrade') {
-        // A gold ring with a plus: a house that can become a fort.
-        const group = el('g', { class: 'mark' }, this.layers.marks);
-        el('circle', { cx: at.x, cy: at.y - 18, r: 40, fill: 'none', stroke: '#ffd451', 'stroke-opacity': 0.55, 'stroke-width': 16 }, group);
-        el('circle', { cx: at.x, cy: at.y - 18, r: 34, fill: 'none', stroke: INK, 'stroke-width': 7 }, group);
-        el('circle', { cx: at.x, cy: at.y - 18, r: 34, fill: 'none', stroke: '#ffffff', 'stroke-width': 3.5 }, group);
-        el('circle', { cx: at.x + 25, cy: at.y - 43, r: 12, fill: '#ffc531', stroke: INK, 'stroke-width': 2.5 }, group);
-        el('path', { d: `M${at.x + 19} ${at.y - 43}h12M${at.x + 25} ${at.y - 49}v12`, stroke: INK, 'stroke-width': 3.2, 'stroke-linecap': 'round' }, group);
+        // A white ring around a house that can become a fort.
+        const ring = el('g', { class: 'mark ring' }, this.layers.marks);
+        el('circle', { cx: at.x, cy: at.y - 15, r: 33, fill: 'none', stroke: '#13284a', 'stroke-opacity': 0.3, 'stroke-width': 8 }, ring);
+        el('circle', { cx: at.x, cy: at.y - 16, r: 33, fill: '#ffffff', 'fill-opacity': 0.16, stroke: '#ffffff', 'stroke-width': 4.5 }, ring);
       } else if (target.kind === 'edge') {
-        // A white bar along an edge where a road can go.
-        const group = el('g', { class: 'mark' }, this.layers.marks);
-        const span = ends(this.board, target.id, 0.2);
-        line(group, span, { stroke: '#ffffff', 'stroke-opacity': 0.45, 'stroke-width': 30 });
-        line(group, span, { stroke: INK, 'stroke-width': 17 });
-        line(group, span, { stroke: '#ffffff', 'stroke-width': 11 });
-        el('circle', { cx: (span[0].x + span[1].x) / 2, cy: (span[0].y + span[1].y) / 2, r: 3.6, fill: '#ffc531' }, group);
+        // A soft white bar along an edge where a road can go.
+        const bar = el('g', { class: 'mark-line' }, this.layers.marks);
+        line(bar, ends(this.board, target.id, 0.24), { stroke: '#13284a', 'stroke-opacity': 0.3, 'stroke-width': 15, transform: 'translate(0 1.5)' });
+        line(bar, ends(this.board, target.id, 0.24), { stroke: '#ffffff', 'stroke-opacity': 0.92, 'stroke-width': 11 });
       } else {
-        // A glowing gold rim marks a tile the bandit can move to.
+        // A white rim marks a tile the bandit can move to.
         const h = this.board.hexes[target.id]!;
         const group = el('g', { class: 'tile-mark', transform: `translate(${h.x * U} ${h.z * U})` }, this.layers.marks);
-        el('polygon', { points: hexagon(92), fill: 'none', stroke: '#ffd451', 'stroke-opacity': 0.5, 'stroke-width': 18 }, group);
-        el('polygon', { points: hexagon(90), fill: 'none', stroke: '#ffc531', 'stroke-width': 7 }, group);
-        el('polygon', { points: hexagon(85), fill: 'none', stroke: '#fff6c8', 'stroke-width': 2.5 }, group);
+        el('polygon', { points: hexagon(88), fill: '#ffffff', 'fill-opacity': 0.14, stroke: '#ffffff', 'stroke-width': 6 }, group);
       }
     }
   }
