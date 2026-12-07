@@ -41,28 +41,43 @@ interface Props {
 
 let entryId = 0;
 
-function fly(from: { x: number; y: number }, to: Element, resource: Resource, delay: number): void {
-  const box = to.getBoundingClientRect();
-  if (!box.width) return;
+type Point = { x: number; y: number };
+
+/** The middle of an element on screen, or null when it is hidden. */
+function centre(el: Element | null): Point | null {
+  const box = el?.getBoundingClientRect();
+  return box && box.width ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null;
+}
+
+/** One card gliding across the screen: it lifts, hangs a moment, then lands. */
+function fly(from: Point, to: Point, art: string, delay: number, onLand?: () => void): void {
   const el = document.createElement('div');
   el.className = 'flyer';
-  const art = el.appendChild(document.createElement('img'));
-  art.src = RESOURCE_ART[resource];
-  art.alt = '';
-  el.style.setProperty('--res', RESOURCE_INFO[resource].color);
+  const img = el.appendChild(document.createElement('img'));
+  img.src = art;
+  img.alt = '';
   document.body.appendChild(el);
-  const end = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
   const motion = el.animate(
     [
-      { transform: `translate(${from.x}px, ${from.y}px) scale(.3)`, opacity: 0 },
-      { transform: `translate(${from.x}px, ${from.y - 38}px) scale(1.25)`, opacity: 1, offset: 0.25 },
-      { transform: `translate(${from.x}px, ${from.y - 44}px) scale(1.1)`, opacity: 1, offset: 0.45 },
-      { transform: `translate(${end.x}px, ${end.y}px) scale(.75)`, opacity: 0.85 },
+      { transform: `translate(${from.x}px, ${from.y}px) scale(.4)`, opacity: 0 },
+      { transform: `translate(${from.x}px, ${from.y - 30}px) scale(1.15)`, opacity: 1, offset: 0.25 },
+      { transform: `translate(${from.x}px, ${from.y - 34}px) scale(1.05)`, opacity: 1, offset: 0.4 },
+      { transform: `translate(${to.x}px, ${to.y}px) scale(.85)`, opacity: 1, offset: 0.96 },
+      { transform: `translate(${to.x}px, ${to.y}px) scale(.85)`, opacity: 0 },
     ],
-    { duration: 1150, delay, easing: 'cubic-bezier(.45,0,.3,1)', fill: 'both' },
+    { duration: 1000, delay, easing: 'cubic-bezier(.45,0,.3,1)', fill: 'both' },
   );
-  motion.onfinish = () => el.remove();
+  motion.onfinish = () => {
+    el.remove();
+    onLand?.();
+  };
 }
+
+/** Where a card goes: your hand, a rival's seat, or the bank. */
+type Spot = { hand: Resource } | { seat: number } | 'bank';
+/** A card on its way, planned while the screen still shows where it starts. */
+type Flight = { from: Point; to: Spot; art: string; arrive: Resource | null; seat: number | null; delay: number };
+
 
 function soundFor(e: GameEvent, you: number | null): Sound | null {
   switch (e.k) {
@@ -157,6 +172,9 @@ export function GameScreen(props: Props) {
   const [feedOpen, setFeedOpen] = useState(() => window.innerWidth > 1080);
   const [pending, setPending] = useState<Target | null>(null);
   const [trading, setTrading] = useState(false);
+  // Cards on their way to your hand: they are counted only once they land.
+  const inFlight = useRef<Bag>(emptyBag());
+  const toSeat = useRef<number[]>([]);
   const [give, setGive] = useState<Bag>(emptyBag());
   const [want, setWant] = useState<Bag>(emptyBag());
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -201,7 +219,12 @@ export function GameScreen(props: Props) {
           if (m.events.some((e) => e.k === 'dice')) setSpin((n) => n + 1);
           if (m.events.some((e) => e.k === 'win')) setShowEnd(true);
           for (const e of m.events) if (e.k === 'buyCard' && e.player === view.you && e.card) setReveal({ id: ++entryId, kind: e.card });
-          requestAnimationFrame(() => animateGains(m.events, view));
+          const flights = planFlights(m.events, view);
+          for (const f of flights) {
+            if (f.arrive) inFlight.current[f.arrive]++;
+            if (f.seat !== null) toSeat.current[f.seat] = (toSeat.current[f.seat] ?? 0) + 1;
+          }
+          requestAnimationFrame(() => launch(flights));
         }
         const lines: FeedEntry[] = [];
         for (const e of m.events) {
@@ -221,17 +244,56 @@ export function GameScreen(props: Props) {
     };
   }, [session, table]);
 
-  function animateGains(events: GameEvent[], view: GameView): void {
-    let order = 0;
+  /** Where a spot sits on screen right now. Off-screen spots fall back to the top of the board. */
+  function locate(spot: Spot): Point {
+    const el = spot === 'bank' ? document.querySelector('.bank') : 'hand' in spot ? document.querySelector(`.hand [data-res="${spot.hand}"]`) ?? document.querySelector('.hand') : document.querySelector(`[data-seat="${spot.seat}"]`);
+    return centre(el) ?? { x: window.innerWidth / 2, y: 70 };
+  }
+
+  /** Reads every card movement from the events while the old screen still shows where each starts. */
+  function planFlights(events: GameEvent[], view: GameView): Flight[] {
+    const me = view.you;
+    const out: Flight[] = [];
+    const at = (seat: number, r: Resource | null): Spot => (seat === me && r ? { hand: r } : { seat });
+    const art = (r: Resource | null) => (r ? RESOURCE_ART[r] : BACK_ART.resource);
+    const send = (from: Point, to: Spot, r: Resource | null, n: number, start: number, seen = true) => {
+      for (let i = 0; i < n && out.length < 16; i++) {
+        const seat = to === 'bank' ? null : 'hand' in to ? me : to.seat;
+        out.push({ from, to, art: art(seen ? r : null), arrive: typeof to === 'object' && 'hand' in to ? to.hand : null, seat, delay: start + i * 110 });
+      }
+    };
+    const seatPoint = (seat: number, r: Resource | null) => locate(at(seat, r));
     for (const e of events) {
-      if (e.k !== 'gain') continue;
-      for (const gain of e.gains) {
-        const from = table.screenPoint('hex', gain.hex);
-        const to = document.querySelector(gain.player === view.you ? `[data-res="${gain.resource}"]` : `[data-seat="${gain.player}"]`);
-        if (from && to) for (let i = 0; i < gain.n; i++) fly(from, to, gain.resource, order++ * 110 + 350);
+      if (e.k === 'gain') {
+        let order = 0;
+        for (const g of e.gains) {
+          const from = table.screenPoint('hex', g.hex);
+          if (from) send(from, at(g.player, g.resource), g.resource, g.n, 350 + order++ * 110);
+        }
+      } else if (e.k === 'bankTrade') {
+        send(seatPoint(e.player, e.give), 'bank', e.give, e.paid, 0);
+        send(locate('bank'), at(e.player, e.get), e.get, e.count, 650);
+      } else if (e.k === 'trade') {
+        let order = 0;
+        for (const r of RESOURCES) if (e.give[r]) send(seatPoint(e.from, r), at(e.to, r), r, e.give[r], order++ * 160);
+        for (const r of RESOURCES) if (e.want[r]) send(seatPoint(e.to, r), at(e.from, r), r, e.want[r], 500 + order++ * 160);
+      } else if (e.k === 'steal' && e.from !== e.to) {
+        const seen = e.from === me || e.to === me;
+        send(seatPoint(e.from, e.resource), at(e.to, seen ? e.resource : null), e.resource, 1, 250, seen);
       }
     }
-    if (order) setTimeout(() => play('coin'), 1300);
+    return out;
+  }
+
+  function launch(flights: Flight[]): void {
+    for (const f of flights) {
+      fly(f.from, locate(f.to), f.art, f.delay, () => {
+        if (f.arrive) inFlight.current[f.arrive] = Math.max(0, inFlight.current[f.arrive] - 1);
+        if (f.seat !== null) toSeat.current[f.seat] = Math.max(0, (toSeat.current[f.seat] ?? 0) - 1);
+        bump();
+      });
+    }
+    if (flights.some((f) => f.arrive)) setTimeout(() => play('coin'), 1150);
   }
 
   const view = session.view;
@@ -403,7 +465,7 @@ export function GameScreen(props: Props) {
       </div>
 
       <aside class="players" aria-label="Players">
-        {view.players.map((_, seat) => <PlayerCard view={view} seat={seat} away={session.away[seat]} />)}
+        {view.players.map((_, seat) => <PlayerCard view={view} seat={seat} away={session.away[seat]} incoming={toSeat.current[seat] ?? 0} />)}
       </aside>
 
       <div class="prompt" style={seatStyle(view, view.current)}>
@@ -437,8 +499,9 @@ export function GameScreen(props: Props) {
         {hand && p ? (
           <div class="hand" aria-label="Your cards">
             {RESOURCES.filter((r) => hand[r] > 0).map((r) => {
-              const left = hand[r] - (trading ? give[r] : 0);
-              const cls = `res${left ? '' : ' none'}${left > 1 ? ' many' : ''}${left > 2 ? ' lots' : ''}`;
+              const landed = Math.max(0, hand[r] - inFlight.current[r]);
+              const left = landed - (trading ? give[r] : 0);
+              const cls = `res${left ? '' : ' none'}${landed ? '' : ' arriving'}${left > 1 ? ' many' : ''}${left > 2 ? ' lots' : ''}`;
               const style = { '--res': RESOURCE_INFO[r].color, '--art': `url("${RESOURCE_ART[r]}")` } as JSX.CSSProperties;
               const face = (
                 <>

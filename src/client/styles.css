@@ -321,8 +321,8 @@ input.code { text-align: center; font-size: 20px; }
 
 .toast { position: fixed; z-index: 50; top: calc(var(--edge-t) + 102px); left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); padding: 8px 18px; border: 3px solid var(--accent); font-weight: 800; text-align: center; animation: drop 0.25s ease-out; }
 @keyframes drop { from { opacity: 0; transform: translate(-50%, -8px); } }
-.flyer { position: fixed; z-index: 40; left: -20px; top: -27px; width: 40px; height: 54px; border-radius: 9px; border: 3px solid #fff; background: var(--res); box-shadow: 0 0 0 2px var(--res), 0 8px 18px rgba(3, 40, 90, 0.4); pointer-events: none; overflow: hidden; }
-.flyer img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.flyer { position: fixed; z-index: 40; left: -20px; top: -30px; width: 40px; height: 60px; pointer-events: none; }
+.flyer img { width: 100%; height: 100%; object-fit: contain; display: block; filter: drop-shadow(0 6px 10px rgba(3, 40, 90, 0.45)); }
 
 /* A freshly bought card, shown off for a moment. */
 .reveal { position: fixed; z-index: 20; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(230px, calc(100% - 64px)); max-height: calc(100% - 24px); overflow: hidden; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 10px 12px; text-align: center; animation: reveal 0.55s cubic-bezier(0.2, 1.5, 0.4, 1); }
@@ -750,3 +750,9 @@ th { color: var(--muted); font-weight: 800; font-size: 12px; }
   .trow em { font-size: 11.5px; }
   .tbtn img { width: 26px; height: 26px; }
 }
+
+/* A card still flying in keeps its place in the hand but stays hidden until it lands. */
+.hud .res.arriving { visibility: hidden; }
+.hud .res b { animation: count-pop 0.35s cubic-bezier(0.2, 1.6, 0.4, 1); }
+@keyframes count-pop { from { transform: scale(0.4); } }
+.hud .tallies b { font: inherit; animation: count-pop 0.35s cubic-bezier(0.2, 1.6, 0.4, 1); }

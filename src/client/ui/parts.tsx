@@ -31,8 +31,10 @@ export function Name({ view, seat }: { view: GameView; seat: number }) {
   return <b class="pname" style={seatStyle(view, seat)}>{seat === view.you ? 'You' : view.players[seat]!.name}</b>;
 }
 
-export function PlayerCard({ view, seat, away }: { view: GameView; seat: number; away?: boolean }) {
+export function PlayerCard({ view, seat, away, incoming = 0 }: { view: GameView; seat: number; away?: boolean; incoming?: number }) {
   const p = view.players[seat]!;
+  // Cards still flying to this player are counted when they land.
+  const held = Math.max(0, p.handCount - incoming);
   const owes = view.pendingDiscards[seat]!;
   const reply = view.trade?.replies[seat];
   const status = away ? 'Away, computer is playing' : p.bot ? `Computer, ${p.bot}` : seat === view.you ? 'You' : 'Player';
@@ -50,7 +52,7 @@ export function PlayerCard({ view, seat, away }: { view: GameView; seat: number;
         <small>/{view.settings.targetGlory}</small>
       </span>
       <span class="tallies">
-        <span class={risky ? 'warn' : ''} title="Resource cards"><img class="mini-card" src={BACK_ART.resource} alt="Resource cards" />{p.handCount}</span>
+        <span class={risky ? 'warn' : ''} title="Resource cards"><img class="mini-card" src={BACK_ART.resource} alt="Resource cards" /><b key={held}>{held}</b></span>
         <span title="Action cards"><img class="mini-card" src={BACK_ART.action} alt="Action cards" />{p.cardCount}</span>
         <span class={view.roadAward === seat ? 'award' : ''} title={view.roadAward === seat ? 'Holds Longest Road (+2)' : 'Longest road'}><i class="road-mark" aria-hidden="true" />{p.roadLength}</span>
         <span class={view.armyAward === seat ? 'award' : ''} title={view.armyAward === seat ? 'Largest Army (+2)' : 'Knights played'}><img class="tally-icon" src={UI_ICON.shield} alt="" />{p.knights}</span>
