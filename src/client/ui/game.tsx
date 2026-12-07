@@ -6,7 +6,8 @@ import { spotScore } from '../../bot/bot.ts';
 import { total } from '../../engine/bag.ts';
 import { banditSpots, canAfford, canPlayCard, fortSpots, roadSpots, victimsAt, villageSpots } from '../../engine/queries.ts';
 import { CARD_KINDS, COSTS, RESOURCES, type Action, type Bag, type CardKind, type GameEvent, type GameView, type Resource } from '../../engine/types.ts';
-import { CARD_ART, RESOURCE_ART } from '../art.ts';
+import { BACK_ART, CARD_ART, RESOURCE_ART } from '../art.ts';
+import { UI_ICON } from '../sprites.ts';
 import { play, type Sound } from '../audio.ts';
 import type { BoardStyle, BoardView, Target } from '../board.ts';
 import { LocalSession, OnlineSession, type Session } from '../session.ts';
@@ -17,7 +18,6 @@ import { CardDialog, CostLine, DiscardDialog, IncomingOffer, MyOffer, TradeDialo
 import { matches, SIDEWAYS, UPRIGHT } from './layout.ts';
 import { Bank, describe, Dice, Feed, PlayerCard, seatStyle, type FeedEntry } from './parts.tsx';
 
-type BuildMode = 'road' | 'village' | 'fort' | null;
 type Dialog = { d: 'trade' } | { d: 'victim'; hex: number } | { d: 'card'; kind: CardKind } | null;
 
 interface Props {
@@ -79,7 +79,7 @@ function soundFor(e: GameEvent, you: number | null): Sound | null {
   }
 }
 
-function promptFor(view: GameView, mode: BuildMode, session: Session): string {
+function promptFor(view: GameView, canBuild: boolean, session: Session): string {
   const me = view.you;
   const actor = view.players[view.current]!.name;
   if (view.phase === 'ended') return `${view.players[view.winner!]!.name} rules the island`;
@@ -97,8 +97,8 @@ function promptFor(view: GameView, mode: BuildMode, session: Session): string {
   if (view.phase === 'bandit') return 'Choose a tile for the bandit';
   if (view.freeRoads) return `Lay ${view.freeRoads} free road${view.freeRoads > 1 ? 's' : ''}`;
   if (view.phase === 'preRoll') return 'Your turn. Roll the dice';
-  if (mode) return `Choose where to build your ${mode}`;
-  return view.trade ? 'Waiting on your offer' : 'Build, trade, or end your turn';
+  if (view.trade) return 'Waiting on your offer';
+  return canBuild ? 'Tap a glowing spot to build' : 'Trade, buy a card, or end your turn';
 }
 
 /** A cost spelled out, as in "1 wood and 1 brick". */
@@ -153,7 +153,6 @@ export function GameScreen(props: Props) {
   const [, setVersion] = useState(0);
   const [feed, setFeed] = useState<FeedEntry[]>([]);
   const [feedOpen, setFeedOpen] = useState(() => window.innerWidth > 1080);
-  const [mode, setMode] = useState<BuildMode>(null);
   const [pending, setPending] = useState<Target | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
@@ -236,7 +235,6 @@ export function GameScreen(props: Props) {
   const act = (a: Action) => session.act(a);
 
   useEffect(() => {
-    setMode(null);
     setPending(null);
     setDialog(null);
     setReveal(null);
@@ -254,9 +252,12 @@ export function GameScreen(props: Props) {
     else if (view.phase === 'setupRoad') targets = edge(roadSpots(view, me!, view.lastSetupVillage));
     else if (view.phase === 'bandit') targets = banditSpots(view, me!).map((id) => ({ kind: 'hex' as const, id }));
     else if (view.freeRoads) targets = edge(roadSpots(view, me!));
-    else if (view.phase === 'main' && mode === 'road') targets = edge(roadSpots(view, me!));
-    else if (view.phase === 'main' && mode === 'village') targets = vertex(villageSpots(view, me!));
-    else if (view.phase === 'main' && mode === 'fort') targets = fortSpots(view, me!).map((id) => ({ kind: 'upgrade' as const, id }));
+    else if (view.phase === 'main') {
+      // Every spot your cards can pay for lights up at once: tap one to build there.
+      if (!blocked(view, 'road')) targets.push(...edge(roadSpots(view, me!)));
+      if (!blocked(view, 'village')) targets.push(...vertex(villageSpots(view, me!)));
+      if (!blocked(view, 'fort')) targets.push(...fortSpots(view, me!).map((id) => ({ kind: 'upgrade' as const, id })));
+    }
   }
 
   const execute = (t: Target) => {
@@ -273,7 +274,6 @@ export function GameScreen(props: Props) {
       if (t.kind === 'edge') act({ type: 'buildRoad', edge: t.id });
       else if (t.kind === 'upgrade') act({ type: 'buildFort', vertex: t.id });
       else act({ type: 'buildVillage', vertex: t.id });
-      setMode(null);
     }
   };
 
@@ -297,7 +297,6 @@ export function GameScreen(props: Props) {
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).tagName === 'INPUT' || e.metaKey || e.ctrlKey) return;
       if (e.key === 'Escape') {
-        setMode(null);
         setPending(null);
         table.select(null);
       }
@@ -344,23 +343,11 @@ export function GameScreen(props: Props) {
 
   const p = me === null ? null : view.players[me]!;
   const hand = p?.hand ?? null;
-  const builds = (['road', 'village', 'fort'] as const).map((id) => ({
-    id,
-    label: { road: 'Road', village: 'Village', fort: 'Fort' }[id],
-    left: p ? { road: p.roadsLeft, village: p.villagesLeft, fort: p.fortsLeft }[id] : undefined,
-    why: blocked(view, id),
-  }));
   const noCard = blocked(view, 'card');
   const noTrade = blocked(view, 'trade');
   const refuse = (why: string) => {
     play('click');
     say(why);
-  };
-  const choose = (next: BuildMode) => {
-    play('click');
-    setPending(null);
-    table.select(null);
-    setMode(next);
   };
   const local = session.kind === 'local';
   const online = session instanceof OnlineSession ? session : null;
@@ -372,7 +359,7 @@ export function GameScreen(props: Props) {
   };
 
   return (
-    <div class={`hud${pending || mode ? ' picking' : ''}`} ref={hud}>
+    <div class={`hud${pending ? ' picking' : ''}`} ref={hud}>
       <header class="topbar">
         <span class="brand">Settled</span>
         <span class="turnno">{when}</span>
@@ -399,8 +386,8 @@ export function GameScreen(props: Props) {
       </header>
 
       <div class="phonebar">
-        <button class="round-btn" onClick={() => setSheet(true)} aria-label="Game menu"><Icon name="menu" /></button>
-        <button class="round-btn" onClick={() => props.openPanel('rules')} aria-label="How to play"><Icon name="help" /></button>
+        <button class="round-btn" onClick={() => setSheet(true)} aria-label="Game menu"><img src={UI_ICON.gear} alt="" /></button>
+        <button class="round-btn" onClick={() => props.openPanel('rules')} aria-label="How to play"><img src={UI_ICON.book} alt="" /></button>
         <Bank view={view} />
       </div>
 
@@ -411,21 +398,20 @@ export function GameScreen(props: Props) {
       <div class="prompt" style={seatStyle(view, view.current)}>
         <p role="status">
           <i />
-          {promptFor(view, mode, session)}
+          {promptFor(view, mine && view.phase === 'main' && targets.length > 0, session)}
           {session.deadline && view.phase !== 'ended' && <Countdown deadline={session.deadline} />}
         </p>
-        {(pending || mode || (view.phase === 'ended' && !showEnd)) && (
+        {(pending || (view.phase === 'ended' && !showEnd)) && (
           <span class="confirm">
             {pending && <button class="btn primary small" onClick={() => execute(pending)}><Icon name="check" size={16} />Confirm</button>}
             {pending && <button class="btn small ghost" onClick={() => { setPending(null); table.select(null); }}>Cancel</button>}
-            {!pending && mode && <button class="btn small ghost" onClick={() => setMode(null)}>Cancel</button>}
             {view.phase === 'ended' && !showEnd && <button class="btn small primary" onClick={() => setShowEnd(true)}>Show results</button>}
           </span>
         )}
       </div>
 
       <div class="floaters">
-        <button class="round-btn" onClick={() => setFeedOpen(!feedOpen)} aria-label={online ? 'Chronicle and chat' : 'Chronicle'}><Icon name="log" /></button>
+        <button class="round-btn" onClick={() => setFeedOpen(!feedOpen)} aria-label={online ? 'Chronicle and chat' : 'Chronicle'}><img src={UI_ICON[online ? 'chat' : 'scroll']} alt="" /></button>
         {table.turns && <button class="round-btn" onClick={() => table.resetView()} aria-label="Reset the view"><Icon name="compass" /></button>}
       </div>
 
@@ -439,7 +425,7 @@ export function GameScreen(props: Props) {
         {hand && p ? (
           <div class="hand" aria-label="Your cards">
             {RESOURCES.map((r) => (
-              <div class={`res${hand[r] ? '' : ' none'}${hand[r] > 1 ? ' many' : ''}`} data-res={r} style={{ '--res': RESOURCE_INFO[r].color } as JSX.CSSProperties} title={`${RESOURCE_INFO[r].label}: ${hand[r]}`}>
+              <div class={`res${hand[r] ? '' : ' none'}${hand[r] > 1 ? ' many' : ''}${hand[r] > 2 ? ' lots' : ''}`} data-res={r} style={{ '--res': RESOURCE_INFO[r].color, '--art': `url("${RESOURCE_ART[r]}")` } as JSX.CSSProperties} title={`${RESOURCE_INFO[r].label}: ${hand[r]}`}>
                 <img src={RESOURCE_ART[r]} alt="" />
                 <b key={hand[r]}>{hand[r]}</b>
                 <small>{RESOURCE_INFO[r].label}</small>
@@ -451,7 +437,7 @@ export function GameScreen(props: Props) {
                 const n = p.cards!.filter((c) => c.kind === kind).length;
                 if (!n) return null;
                 return (
-                  <button class={`special${canPlayCard(view, me!, kind) ? ' ready' : ''}${n > 1 ? ' many' : ''}`} onClick={() => setDialog({ d: 'card', kind })} title={CARD_INFO[kind].label} aria-label={`${CARD_INFO[kind].label}, ${n} held`}>
+                  <button class={`special${canPlayCard(view, me!, kind) ? ' ready' : ''}${n > 1 ? ' many' : ''}${n > 2 ? ' lots' : ''}`} style={{ '--art': `url("${CARD_ART[kind]}")` } as JSX.CSSProperties} onClick={() => setDialog({ d: 'card', kind })} title={CARD_INFO[kind].label} aria-label={`${CARD_INFO[kind].label}, ${n} held`}>
                     <img src={CARD_ART[kind]} alt="" />
                     <span>{CARD_INFO[kind].label}</span>
                     {n > 1 && <b>{n}</b>}
@@ -464,20 +450,13 @@ export function GameScreen(props: Props) {
           <div class="hand watching">{view.phase === 'ended' ? 'The game is over.' : 'Cards are hidden while others play.'}</div>
         )}
         <div class="actions">
-          {builds.map((b) => (
-            <button class={`action ${b.id}${mode === b.id ? ' on' : ''}${b.why ? ' off' : ''}`} aria-disabled={!!b.why} onClick={() => (b.why && mode !== b.id ? refuse(b.why) : choose(mode === b.id ? null : b.id))} title={b.why || `Build a ${b.id}`}>
-              <Icon name={b.id} size={24} />
-              <span>{b.label}{b.left !== undefined && <em>{b.left}</em>}</span>
-              <CostLine cost={COSTS[b.id]} />
-            </button>
-          ))}
           <button class={`action cards${noCard ? ' off' : ''}`} aria-disabled={!!noCard} onClick={() => (noCard ? refuse(noCard) : act({ type: 'buyCard' }))} title={noCard || 'Buy an action card'}>
-            <Icon name="card" size={24} />
-            <span>Cards<em>{view.deckCount}</em></span>
+            <img src={BACK_ART.action} alt="" class="action-art" />
+            <span>Buy card<em>{view.deckCount}</em></span>
             <CostLine cost={COSTS.card} />
           </button>
           <button class={`action trade${noTrade ? ' off' : ''}`} aria-disabled={!!noTrade} onClick={() => (noTrade ? refuse(noTrade) : setDialog({ d: 'trade' }))} title={noTrade || 'Trade with rivals or the bank'}>
-            <Icon name="trade" size={24} />
+            <img src={UI_ICON.trade} alt="" class="action-art" />
             <span>Trade</span>
             <span class="cost hint">rivals · bank</span>
           </button>
@@ -487,7 +466,7 @@ export function GameScreen(props: Props) {
           {mine && view.phase === 'preRoll' && !view.freeRoads ? (
             <button class="btn primary big pulse" onClick={() => act({ type: 'roll' })}>Roll dice</button>
           ) : mine && view.phase === 'main' ? (
-            <button class="btn primary big" onClick={() => act({ type: 'endTurn' })}>End turn</button>
+            <button class="btn green big" onClick={() => act({ type: 'endTurn' })}>End turn</button>
           ) : (
             <button class="btn big" disabled>{view.phase === 'ended' ? 'Finished' : mine && view.phase !== 'discard' ? 'Pick a spot' : waitingForMe ? 'Your move' : 'Waiting'}</button>
           )}

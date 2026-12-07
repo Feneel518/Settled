@@ -2,14 +2,11 @@ import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 import { RESOURCES, type Bag, type Resource } from '../../engine/types.ts';
 import { RESOURCE_ART } from '../art.ts';
-import { ICON_BOX, ICONS, RESOURCE_INFO } from '../theme.ts';
+import { RESOURCE_INFO } from '../theme.ts';
+import { RESOURCE_ICON } from '../sprites.ts';
 
 export function ResourceIcon({ r, size = 20 }: { r: Resource; size?: number }) {
-  return (
-    <svg class="ricon" width={size} height={size} viewBox={`0 0 ${ICON_BOX} ${ICON_BOX}`} role="img" aria-label={RESOURCE_INFO[r].label}>
-      {ICONS[r].map((s) => <path d={s.d} fill={s.fill} stroke={s.stroke} stroke-width={s.width} stroke-linejoin="round" stroke-linecap="round" />)}
-    </svg>
-  );
+  return <img class="ricon" src={RESOURCE_ICON[r]} width={size} height={size} alt={RESOURCE_INFO[r].label} />;
 }
 
 /** A coloured chip holding a resource icon, readable on any background. */
